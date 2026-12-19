@@ -7,8 +7,9 @@
     <key>Label</key>
     <string>{{LABEL}}</string>
 
-    <!-- The menu bar app embeds the overlay HTTP server, so one process serves the panel,
-         the browser overlay and the API. .env is loaded by todo_app.settings. -->
+    <!-- The menu bar app embeds the overlay HTTP server and the MCP HTTP endpoint, so one
+         process serves the panel, the browser overlay, the API and MCP clients. .env is
+         loaded by todo_app.settings. -->
     <key>ProgramArguments</key>
     <array>
         <string>{{PYTHON}}</string>

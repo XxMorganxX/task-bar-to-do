@@ -1,14 +1,18 @@
 """
-Local stdio MCP server exposing the todo list to Claude Code sessions.
+Local MCP server exposing the todo list to Claude Code sessions.
 
-Runs on demand over stdio, needs no daemon, and exposes only todo tools. Writes go through
-`TodoManager`, the same path the overlay uses, so todos created here are indistinguishable
-from any other except by `source_type`.
+It exposes only todo tools. Writes go through `TodoManager`, the same path the overlay
+uses, so todos created here are indistinguishable from any other except by `source_type`.
+
+The tools do not depend on the transport. `main()` serves them over stdio: on demand, one
+process per client, no daemon. `http_transport.McpHttpServer` serves the same tools from
+one long-lived process that every client shares.
 """
 
 from __future__ import annotations
 
 import contextlib
+import copy
 import logging
 import sys
 from pathlib import Path
@@ -18,7 +22,6 @@ from typing import Annotated, Any, Dict, List, Optional
 # the session dies. TodoManager's dependencies may print at import or at runtime, so stdout
 # is redirected to stderr for
 # everything except the transport itself (which captures the real stdout in main()).
-logging.basicConfig(level=logging.INFO, stream=sys.stderr)
 logger = logging.getLogger("todo_mcp")
 
 _REAL_STDOUT = sys.stdout
@@ -27,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 with contextlib.redirect_stdout(sys.stderr):
     from fastmcp import FastMCP  # noqa: E402
+    from fastmcp.server.middleware import Middleware  # noqa: E402
     from pydantic import Field  # noqa: E402
 
     from todo_app.todo_categories import TodoCategoryRegistry  # noqa: E402
@@ -181,18 +185,7 @@ def create_server(service: Optional[TodoService] = None) -> FastMCP:
     with _quiet():
         todo_service = service or TodoService()
     mcp = FastMCP(name=config.SERVER_NAME)
-
-    # Snapshot of categories for the create_todo schema. MCP clients cache tool schemas, so
-    # this list is fixed for the session while validation at call time runs against the
-    # live registry -- a category added in the app mid-session is still accepted.
-    try:
-        with _quiet():
-            known_categories = todo_service.list_categories()
-    except Exception as exc:
-        logger.warning("Could not load categories at startup: %s", exc)
-        known_categories = []
-
-    category_hint = ", ".join(known_categories) if known_categories else "(none defined yet)"
+    mcp.add_middleware(_OfferCurrentCategories(todo_service))
 
     @mcp.tool(name="create_todo", description=config.CREATE_TODO_DESCRIPTION)
     def create_todo(
@@ -278,31 +271,54 @@ def create_server(service: Optional[TodoService] = None) -> FastMCP:
             logger.exception("list_categories failed")
             return {"success": False, "error": f"Failed to list categories: {exc}"}
 
-    # Annotate the create_todo schema with the categories known at startup so the model
-    # sees valid choices without an extra tool call.
-    _annotate_category_enum(mcp, known_categories, category_hint)
-
     return mcp
 
 
-def _annotate_category_enum(mcp: FastMCP, categories: List[str], hint: str) -> None:
-    """Inject the known categories into create_todo's input schema."""
-    try:
-        tool = mcp._tool_manager._tools.get("create_todo")
-        schema = getattr(tool, "parameters", None)
-        if not isinstance(schema, dict):
-            return
-        prop = schema.get("properties", {}).get("category")
-        if not isinstance(prop, dict):
-            return
-        prop["description"] = f"{config.PARAM_CATEGORY} Currently defined: {hint}."
-        if categories:
-            prop["enum"] = [*categories, None]
-    except Exception as exc:  # Schema internals are version-specific; never fail startup.
-        logger.debug("Could not annotate category enum: %s", exc)
+class _OfferCurrentCategories(Middleware):
+    """Names the valid categories in create_todo's schema each time a client lists the tools,
+    so the model sees its choices without an extra tool call.
+
+    A client lists the tools when its session starts and caches the answer, so the list a
+    session sees is fixed for that session. Validation at call time runs against the live
+    registry, so a category added mid-session is still accepted.
+
+    This runs per listing rather than once at server start because the HTTP server outlives
+    its clients: a snapshot taken at start would hand every new session the categories that
+    existed when the server was launched.
+    """
+
+    def __init__(self, todo_service: TodoService):
+        self._todo_service = todo_service
+
+    async def on_list_tools(self, context, call_next):
+        tools = await call_next(context)
+        try:
+            with _quiet():
+                categories = self._todo_service.list_categories()
+        except Exception as exc:
+            logger.warning("Could not load categories: %s", exc)
+            categories = []
+        return [
+            _with_category_choices(tool, categories) if tool.name == "create_todo" else tool
+            for tool in tools
+        ]
+
+
+def _with_category_choices(tool, categories: List[str]):
+    """A copy of the create_todo tool whose `category` parameter names the valid choices."""
+    schema = copy.deepcopy(tool.parameters)
+    prop = schema.get("properties", {}).get("category")
+    if not isinstance(prop, dict):
+        return tool
+    hint = ", ".join(categories) if categories else config.NO_CATEGORIES_DEFINED
+    prop["description"] = config.PARAM_CATEGORY_WITH_CHOICES % hint
+    if categories:
+        prop["enum"] = [*categories, None]
+    return tool.model_copy(update={"parameters": schema})
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     server = create_server()
     # Hand the transport the untouched stdout it needs for JSON-RPC framing.
     sys.stdout = _REAL_STDOUT

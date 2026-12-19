@@ -4,7 +4,7 @@ A macOS todo app with three front ends over one Supabase table:
 
 - **Menu bar app**: a native status-bar icon that toggles a floating todo panel.
 - **Browser overlay**: the same UI and a JSON API on `http://127.0.0.1:8421`, served by the menu bar app.
-- **MCP server**: a stdio [MCP](https://modelcontextprotocol.io) server so Claude Code (or any MCP client) can list todos and file new ones.
+- **MCP server**: an [MCP](https://modelcontextprotocol.io) server so Claude Code (or any MCP client) can list todos and file new ones. The menu bar app serves it on `http://127.0.0.1:8422/mcp`; it also runs standalone over stdio.
 
 Optional extras: mirror todos into an Obsidian vault as notes, enrich those notes with
 AI-extracted people/projects and related-todo links, and link a todo to a Google Calendar event.
@@ -53,6 +53,16 @@ server: `./venv/bin/python -m todo_app.overlay`.
 
 ### Claude Code (MCP)
 
+With the menu bar app running, point Claude Code at the endpoint it serves. Every session
+shares that one process:
+
+```bash
+claude mcp add --transport http -s user todos http://127.0.0.1:8422/mcp
+```
+
+Without the menu bar app, use stdio instead. Claude Code then starts a server process of its
+own for each open session (about 115 MB each) and keeps it until the session closes:
+
 ```bash
 claude mcp add todos -s user -- "$PWD/venv/bin/python" -m todo_app.mcp_server
 ```
@@ -87,8 +97,8 @@ reads them; the table only has to exist.
 | `todo_app/todo_manager.py` | Supabase-backed todo core: CRUD, date parsing, caches, briefing digests |
 | `todo_app/todo_categories.py` | User-defined categories (`state/todos/categories/`) |
 | `todo_app/overlay/` | HTTP server, JSON API and web UI |
-| `todo_app/menubar/` | Menu bar app; embeds the overlay server |
-| `todo_app/mcp_server/` | stdio MCP server |
+| `todo_app/menubar/` | Menu bar app; embeds the overlay server and the MCP HTTP endpoint |
+| `todo_app/mcp_server/` | MCP server: the tools, plus the stdio and HTTP transports |
 | `todo_app/reminders/` | Read-only reminder-schedule summary shown in the UI |
 | `todo_app/obsidian/`, `todo_app/todo_graph/` | Obsidian export and AI enrichment |
 | `todo_app/calendar_client.py` | Google Calendar client |

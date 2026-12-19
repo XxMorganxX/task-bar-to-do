@@ -34,6 +34,7 @@ from Foundation import NSDistributedNotificationCenter, NSObject, NSURL
 from WebKit import WKWebView, WKWebViewConfiguration
 
 from todo_app import settings
+from todo_app.mcp_server.http_transport import McpHttpServer
 from todo_app.overlay.server import DEFAULT_HOST, DEFAULT_PORT, DEFAULT_URL, STATIC_DIR, create_server
 
 
@@ -143,6 +144,8 @@ class TodoMenubarApp(NSObject):
         self.port = port
         self.show_on_launch = show_on_launch
         self.runtime = OverlayRuntime(host=host, port=port)
+        # Shared MCP endpoint: clients connect here instead of each spawning a stdio server.
+        self.mcp_endpoint = McpHttpServer()
         self.overlay_url = DEFAULT_URL if (host, port) == (DEFAULT_HOST, DEFAULT_PORT) else f"http://{host}:{port}"
         self.status_item = None
         self.window = None
@@ -158,11 +161,13 @@ class TodoMenubarApp(NSObject):
         self._build_window()
         self._register_remote_notifications()
         self._load_overlay()
+        self.mcp_endpoint.start()
         if self.show_on_launch:
             self.showWindow_(None)
 
     def applicationWillTerminate_(self, notification):  # noqa: N802
         NSDistributedNotificationCenter.defaultCenter().removeObserver_(self)
+        self.mcp_endpoint.stop()
         self.runtime.shutdown()
 
     def userContentController_didReceiveScriptMessage_(self, controller, message):  # noqa: N802

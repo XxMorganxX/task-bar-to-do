@@ -31,6 +31,13 @@ MAX_LIST_LIMIT = 100
 # Bound the todo scan used to discover which categories are in use.
 CATEGORY_SCAN_LIMIT = 500
 
+# Shared HTTP endpoint. Its host and port are app settings (MCP_HTTP_HOST, MCP_HTTP_PORT in
+# todo_app/settings.py), because the control script and the docs need them too.
+HTTP_PATH = "/mcp"
+HTTP_READY_POLL_SECONDS = 0.05
+# How long stop() waits for in-flight requests before giving up on the serving thread.
+HTTP_STOP_TIMEOUT_SECONDS = 5
+
 
 # =============================================================================
 # TOOL DESCRIPTIONS
@@ -95,6 +102,11 @@ PARAM_CATEGORY = (
     "list_categories to see them. Omit if none fit; the todo is then uncategorized."
 )
 
+# The category parameter as each client sees it: the valid choices are filled in when the
+# client lists the tools.
+PARAM_CATEGORY_WITH_CHOICES = PARAM_CATEGORY + " Currently defined: %s."
+NO_CATEGORIES_DEFINED = "(none defined yet)"
+
 PARAM_DUE_AT = (
     "Optional due time. ISO 8601 or natural language ('tomorrow 5pm', 'next friday 9am'). "
     "Only set this when the user stated or clearly implied a deadline."
@@ -118,6 +130,14 @@ PARAM_ONLY_OVERDUE = "Return only incomplete todos that are past due."
 ERROR_SUPABASE_UNAVAILABLE = (
     "The todo database is unavailable, so the todo was not saved. Check that "
     "SUPABASE_URL and SUPABASE_KEY are set in the app's .env file."
+)
+
+ERROR_HTTP_NOT_LOCAL = "This endpoint only serves MCP clients running on this machine."
+
+CLI_DESCRIPTION = "Todo MCP server. Serves over stdio unless --http is given."
+CLI_HTTP_HELP = (
+    "Serve the shared HTTP endpoint instead of stdio, on the loopback port set by "
+    "TODO_MCP_HTTP_PORT. Not needed while the menu bar app is running: it already serves it."
 )
 
 ERROR_TITLE_REQUIRED = "A title is required."

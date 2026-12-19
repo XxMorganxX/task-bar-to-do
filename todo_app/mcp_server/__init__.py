@@ -1,1 +1,1 @@
-"""Local stdio MCP server exposing HomeAssist todos to Claude Code sessions."""
+"""Local MCP server exposing todos to Claude Code sessions, over stdio or one shared HTTP endpoint."""

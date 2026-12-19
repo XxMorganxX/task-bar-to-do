@@ -64,3 +64,9 @@ machine-specific paths, and enough setup docs that someone else can run it.
   Restarted the agent on the new code: running, 4 calendars loaded from local config.
 - 2026-10-08 — Global git identity is a different (work) account than the GitHub
   CLI's personal account. Asked the user which identity to commit as.
+- 2026-10-08 — User chose: repo `task-bar-to-do`, MIT, GitHub noreply identity (set
+  repo-locally; global work identity untouched). Added LICENSE, renamed project in
+  README/pyproject (Python package stays `todo_app`, local folder stays `to-do_app`).
+  Committed `dd82378` and created public github.com/XxMorganxX/task-bar-to-do, pushed
+  `main`. Verified the remote tree has no `.env`, `creds/`, `calendars.json`, state or venv.
+  This log entry is left uncommitted.

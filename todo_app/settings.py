@@ -27,6 +27,12 @@ CREDS_DIR = APP_ROOT / "creds"
 OVERLAY_HOST = "127.0.0.1"
 OVERLAY_PORT = int(os.environ.get("TODO_OVERLAY_PORT", "8421"))
 
+# -- MCP HTTP endpoint (embedded in the menu bar app) --------------------------
+# One shared endpoint for every MCP client, so each client does not spawn its own stdio
+# server process. Loopback only. Port 0 turns it off.
+MCP_HTTP_HOST = "127.0.0.1"
+MCP_HTTP_PORT = int(os.environ.get("TODO_MCP_HTTP_PORT", "8422"))
+
 # -- macOS integration ---------------------------------------------------------
 # launchd label of the menu bar agent; also prefixes the distributed notifications
 # the `todo show` launcher uses to toggle the panel of an already-running app.

@@ -1,14 +1,40 @@
 # todo_app.mcp_server
 
-Local stdio MCP server that lets Claude Code (or any MCP client) file and read todos.
+Local MCP server that lets Claude Code (or any MCP client) file and read todos.
 
 Todos created here land in the same Supabase table the overlay and menu bar app use.
 
 This server:
 
-- runs over **stdio**, spawned on demand by the client — no daemon, works with the menu bar app stopped
 - exposes **only** todo tools
 - is **read + create only** — it cannot complete or delete todos
+- serves the same tools over two transports (below)
+
+## Transports
+
+| | Shared HTTP | stdio |
+|---|---|---|
+| Who runs the server | The menu bar app, in a background thread | The client, on demand |
+| Processes | One, shared by every client | One per client session, kept until the session closes |
+| Needs the menu bar app | Yes | No |
+| Address | `http://127.0.0.1:8422/mcp` | `python -m todo_app.mcp_server` |
+
+**Why HTTP exists.** A stdio server costs about 115 MB of memory, and a client keeps its copy
+for as long as the session stays open. With many Claude Code sessions open at once that adds
+up to gigabytes for a server that is idle almost all the time. The HTTP endpoint is one
+process, and it lives inside one that is already running.
+
+**The HTTP endpoint** (`http_transport.py`):
+
+- Starts with the menu bar app. `TODO_MCP_HTTP_PORT` sets the port (default 8422); `0` turns
+  it off. To run it without the menu bar app: `python -m todo_app.mcp_server --http`.
+- Is stateless: it keeps no per-client session, so restarting the menu bar app does not
+  strand the sessions connected to it.
+- Has no auth, like the overlay API. It binds to loopback, and it refuses any request whose
+  `Host` is not its own loopback address or that carries a foreign `Origin`. That is what
+  stops a web page in your browser from reaching it.
+- Is best-effort for its host. If the port is taken or the server fails to start, the menu
+  bar app logs it and carries on without the endpoint.
 
 ## Tools
 
@@ -49,9 +75,11 @@ file and are excluded from `list_categories`, so `create_todo` refuses them. Re-
 category with the same name in the UI restores it.
 
 **Schema caching caveat:** MCP clients cache tool schemas, so `create_todo`'s `category`
-enum is a snapshot from server start. Validation at call time runs against the *live*
-registry, so a category added mid-session is still accepted; it joins the enum next session.
-`list_categories` always returns the current truth.
+enum is a snapshot from when the client listed the tools, at session start. The server
+builds it fresh for each listing, not once at its own start, so a long-lived HTTP server
+still gives every new session the current list. Validation at call time runs against the
+*live* registry, so a category added mid-session is still accepted; it joins the enum next
+session. `list_categories` always returns the current truth.
 
 ## Attribution
 
@@ -65,15 +93,23 @@ Todos are stamped `source_type: "claude_code"` with `source_metadata.created_via
 ## Installation
 
 Registered at user scope, so every Claude Code session on this machine can file todos
-(the server name is up to you; tools appear as `mcp__<name>__create_todo` etc.):
+(the server name is up to you; tools appear as `mcp__<name>__create_todo` etc.).
+
+Shared HTTP, with the menu bar app running:
+
+```bash
+claude mcp add --transport http -s user todos http://127.0.0.1:8422/mcp
+```
+
+stdio, with no menu bar app needed:
 
 ```bash
 claude mcp add todos -s user \
   -- /path/to/to-do_app/venv/bin/python -m todo_app.mcp_server
 ```
 
-No `PYTHONPATH` needed: `todo_app` is installed into the venv (`pip install -e .`), so it
-imports from whatever working directory Claude Code starts the session in.
+No `PYTHONPATH` needed for stdio: `todo_app` is installed into the venv (`pip install -e .`),
+so it imports from whatever working directory Claude Code starts the session in.
 
 Verify with `claude mcp get todos`; remove with `claude mcp remove todos -s user`.
 
@@ -90,8 +126,15 @@ dependency would corrupt it, so `server.py` redirects stdout to
 stderr around imports and every tool call, handing the transport the real stdout only when
 it starts. Any new code path here must not print to stdout.
 
+Over HTTP, stdout is not the protocol stream, so the redirect is harmless there and nothing
+depends on it.
+
 ## Tests
 
 ```bash
-./venv/bin/python -m pytest tests/test_todo_mcp_service.py tests/test_todo_categories.py -q
+./venv/bin/python -m pytest tests/test_todo_mcp_service.py tests/test_todo_mcp_http.py \
+  tests/test_todo_categories.py -q
 ```
+
+`test_todo_mcp_http.py` starts the real HTTP server on a free loopback port with a fake
+todo store behind it, and talks to it with a real MCP client.
