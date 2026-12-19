@@ -1,7 +1,7 @@
 {
   "id": "todo-app",
   "name": "to-do_app",
-  "description": "macOS menu bar to-do app with a floating todo panel that also serves the todo overlay and its HTTP API on 127.0.0.1:8421, and the todo MCP tools for Claude Code on 127.0.0.1:8422/mcp so sessions share one server. Reads and writes a Supabase todos table and can export todos to an Obsidian vault.",
+  "description": "macOS menu bar to-do app with a floating todo panel that also serves the todo overlay and its HTTP API on 127.0.0.1:8421, and the todo MCP tools for Claude Code on 127.0.0.1:8422/mcp so sessions share one server. Reads and writes a Supabase todos table and can export todos to an Obsidian vault. When Linear sync is enabled in .env, the same process also polls the Linear API every 30 s into a local mirror and raises Linear inbox notifications.",
   "kind": "launchd-agent",
   "launchdLabel": "{{LABEL}}",
   "schedule": "at login, restarts on crash",

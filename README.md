@@ -80,8 +80,47 @@ Everything is in `.env` (see [`.env.example`](.env.example)) and read in one pla
 | Obsidian export | `OBSIDIAN_EXPORT_ENABLED=true`, `OBSIDIAN_VAULT_PATH=/path/to/vault` |
 | AI note enrichment | `TODO_GRAPH_ENRICHMENT_ENABLED=true` + `OPENAI_API_KEY` |
 | Google Calendar linking | `cp calendars.example.json calendars.json`, list your calendars, and put a service-account JSON at `creds/google-service-account.json` (share each calendar with the service account). Inviting attendees needs user OAuth: `creds/google_creds_<user>.json`. |
+| Linear mirror | `LINEAR_SYNC_ENABLED=true` + `LINEAR_API_KEY`. Off by default. See [Linear](#linear) below. |
 
 `calendars.json`, `creds/` and `state/` are gitignored. They hold personal data.
+
+### Linear
+
+The panel can mirror your Linear issues as cards, next to your own todos, and show your
+Linear inbox behind a bell. It is **off by default**. With the switch off or no key set,
+nothing starts: no sync thread, no Linear strip, no bell, and the panel looks as it always did.
+
+To turn it on:
+
+1. In Linear, open Settings → Security & access → Personal API keys and create a key.
+   Give it **read and write** access, no admin. Write access is only needed for the quick
+   edits below; the app sends exactly one mutation (`issueUpdate`), so a broader key still
+   can't do more through it.
+2. In `.env`, set `LINEAR_SYNC_ENABLED=true` and `LINEAR_API_KEY=<the key>`.
+3. Restart the app (`./todo restart`), then run `./todo linear-check`. It fetches everything
+   from Linear, compares it with the local mirror and prints any drift (exit 0 = in sync).
+
+How it works: the menu bar process polls Linear every 30 s for issues changed since the
+last sync (archived and trashed issues included, so they disappear), and runs a full
+reconcile every 10 minutes. It also syncs on wake and when the panel opens. Issues are
+kept in a local file under `state/linear/` (gitignored), never in Supabase, so the MCP
+tools, the Obsidian export and the briefing digests don't see them. New inbox items show
+in the bell, as a count on the menu bar item, and as a macOS banner (outside the
+briefing quiet hours). Marking them seen is local and doesn't touch Linear.
+
+By default the panel shows issues assigned to you or unassigned, in Triage, Todo or In
+Progress, grouped by due date (a Time | Team switch groups them by team). A Backlog toggle
+adds backlog issues; closed ones stay in the Completed view for 14 days. Tunables live in
+[`todo_app/linear/config.py`](todo_app/linear/config.py).
+
+**Edits from the panel.** Only these, all through Linear's `issueUpdate`: complete (with
+Undo), change state (that team's own states, which covers moving in or out of backlog),
+set or clear the due date, set priority, rename, and assign to yourself or unassign.
+Descriptions, comments, labels, creating and deleting stay in Linear ("Open ↗"). The
+overlay server checks every edit against that allowlist and against the issue's team,
+only accepts it from the panel itself (loopback Host, same-origin or the panel's
+per-process token), and writes an audit line to the app log. Quick-add todos never go to
+Linear.
 
 ### The `briefing_announcements` table
 
@@ -99,6 +138,7 @@ reads them; the table only has to exist.
 | `todo_app/overlay/` | HTTP server, JSON API and web UI |
 | `todo_app/menubar/` | Menu bar app; embeds the overlay server and the MCP HTTP endpoint |
 | `todo_app/mcp_server/` | MCP server: the tools, plus the stdio and HTTP transports |
+| `todo_app/linear/` | Linear mirror: API source (behind an interface), mapping to cards, local mirror, sync worker, inbox notifications, `linear-check` |
 | `todo_app/reminders/` | Read-only reminder-schedule summary shown in the UI |
 | `todo_app/obsidian/`, `todo_app/todo_graph/` | Obsidian export and AI enrichment |
 | `todo_app/calendar_client.py` | Google Calendar client |
