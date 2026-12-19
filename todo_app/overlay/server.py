@@ -453,6 +453,10 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
 
         def do_PATCH(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
+            if parsed.path.startswith("/api/linear/issues/"):
+                self._handle_linear_issue_update(parsed.path[len("/api/linear/issues/"):])
+                return
+
             route = self._todo_route(parsed.path)
             if self._refuse_linear_todo_route(route):
                 return
@@ -1116,6 +1120,25 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 return
             linear.mark_seen(ids)
             self._send_json({"success": True})
+
+        def _handle_linear_issue_update(self, raw_issue_id: str) -> None:
+            linear = self._linear_service_or_refuse(write=True)
+            if linear is None:
+                return
+            try:
+                payload = _parse_json_body(self)
+            except ValueError as exc:
+                self._send_json({"success": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+            issue_id = unquote(raw_issue_id)
+            if issue_id.startswith(linear_config.CARD_ID_PREFIX):
+                issue_id = issue_id[len(linear_config.CARD_ID_PREFIX):]
+            try:
+                card = linear.update_issue(issue_id, payload)
+            except linear_runtime.LinearEditError as exc:
+                self._send_json({"success": False, "error": str(exc)}, status=HTTPStatus(exc.status))
+                return
+            self._send_json({"success": True, "todo": card})
 
         def _query_value(self, query: str, key: str) -> Optional[str]:
             values = parse_qs(query).get(key, [])
