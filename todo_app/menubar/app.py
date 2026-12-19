@@ -32,12 +32,13 @@ from AppKit import (
     NSWorkspace,
     NSWorkspaceDidWakeNotification,
 )
-from Foundation import NSDistributedNotificationCenter, NSObject, NSURL
+from Foundation import NSDistributedNotificationCenter, NSObject, NSTimer, NSURL
 from WebKit import WKWebView, WKWebViewConfiguration
 
 from todo_app import settings
 from todo_app.linear import runtime as linear_runtime
 from todo_app.linear.mapping import safe_url
+from todo_app.linear.notifications import badge_title
 from todo_app.mcp_server.http_transport import McpHttpServer
 from todo_app.overlay.server import DEFAULT_HOST, DEFAULT_PORT, DEFAULT_URL, PANEL_TOKEN, STATIC_DIR, create_server
 
@@ -55,6 +56,8 @@ HEADER_DRAG_HEIGHT = 34
 # + the card's 16 px right padding = 190 px, plus 6 px slack. The 5th button is the
 # Linear bell; it is only shown when Linear is on, and the extra inset is harmless when not.
 HEADER_DRAG_RIGHT_INSET = 196
+# How often the status item re-reads the unseen Linear notification count (local only).
+LINEAR_BADGE_REFRESH_SECONDS = 5.0
 
 logger = logging.getLogger(__name__)
 
@@ -160,6 +163,7 @@ class TodoMenubarApp(NSObject):
         except Exception:
             logger.exception("Linear service unavailable")
             self.linear = None
+        self.linear_badge_timer = None
         self.overlay_url = DEFAULT_URL if (host, port) == (DEFAULT_HOST, DEFAULT_PORT) else f"http://{host}:{port}"
         self.status_item = None
         self.window = None
@@ -219,12 +223,19 @@ class TodoMenubarApp(NSObject):
             NSWorkspace.sharedWorkspace().notificationCenter().addObserver_selector_name_object_(
                 self, "systemDidWake:", NSWorkspaceDidWakeNotification, None
             )
+            if self.linear.notifications is not None:
+                self.linear_badge_timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+                    LINEAR_BADGE_REFRESH_SECONDS, self, "refreshLinearBadge:", None, True
+                )
         except Exception:
             logger.exception("Linear sync failed to start; the app carries on without it")
 
     def _stop_linear(self) -> None:
         if self.linear is None:
             return
+        if self.linear_badge_timer is not None:
+            self.linear_badge_timer.invalidate()
+            self.linear_badge_timer = None
         try:
             self.linear.stop()
         except Exception:
@@ -237,6 +248,17 @@ class TodoMenubarApp(NSObject):
 
     def systemDidWake_(self, notification):  # noqa: N802
         self._linear_sync_soon()
+
+    def refreshLinearBadge_(self, timer):  # noqa: N802
+        """Status item reads "Todos · N" while Linear notifications are unseen (D4)."""
+        try:
+            title = badge_title(self.linear.notifications.unseen_count())
+        except Exception:
+            logger.exception("Linear badge refresh failed")
+            return
+        button = self.status_item.button() if self.status_item is not None else None
+        if button is not None and button.title() != title:
+            button.setTitle_(title)
 
     def remoteToggle_(self, notification):  # noqa: N802
         logger.info("Received %s notification", TOGGLE_NOTIFICATION)

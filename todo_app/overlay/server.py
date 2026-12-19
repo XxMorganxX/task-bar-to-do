@@ -405,6 +405,10 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 self._handle_linear_status()
                 return
 
+            if parsed.path == "/api/linear/notifications":
+                self._handle_linear_notifications()
+                return
+
             route = self._todo_route(parsed.path)
             if route and route["action"] == "chain":
                 self._handle_chain(route["todo_id"], parsed.query)
@@ -420,6 +424,10 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
 
             if parsed.path == "/api/todos/categories":
                 self._handle_register_category()
+                return
+
+            if parsed.path == "/api/linear/notifications/seen":
+                self._handle_linear_seen()
                 return
 
             route = self._todo_route(parsed.path)
@@ -1083,6 +1091,31 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
             linear = self._linear_service_or_refuse()
             if linear is not None:
                 self._send_json(linear.status_payload())
+
+        def _handle_linear_notifications(self) -> None:
+            linear = self._linear_service_or_refuse()
+            if linear is None:
+                return
+            if linear.notifications is None:
+                self._send_json({"success": True, "unseen_count": 0, "notifications": []})
+                return
+            self._send_json({"success": True, **linear.notifications.inbox_payload()})
+
+        def _handle_linear_seen(self) -> None:
+            linear = self._linear_service_or_refuse(write=True)
+            if linear is None:
+                return
+            try:
+                payload = _parse_json_body(self)
+            except ValueError as exc:
+                self._send_json({"success": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+            ids = payload.get("ids")
+            if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
+                self._send_json({"success": False, "error": "ids must be a list of strings."}, status=HTTPStatus.BAD_REQUEST)
+                return
+            linear.mark_seen(ids)
+            self._send_json({"success": True})
 
         def _query_value(self, query: str, key: str) -> Optional[str]:
             values = parse_qs(query).get(key, [])

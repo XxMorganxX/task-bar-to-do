@@ -18,6 +18,7 @@ from todo_app.linear import config
 from todo_app.linear.interface import LinearSource, LinearSourceError
 from todo_app.linear.mapping import issue_to_card, select_issues, team_states_for_menu
 from todo_app.linear.mirror import LinearMirror
+from todo_app.linear.notifications import build_notification_center
 from todo_app.linear.sync import LinearSyncWorker
 
 logger = logging.getLogger(__name__)
@@ -112,14 +113,7 @@ def build_source() -> LinearSource:
 
 def build_service(mirror_path: Optional[Path] = None) -> LinearService:
     mirror = LinearMirror(mirror_path or settings.LINEAR_MIRROR_PATH)
-    notifications = None
-    try:
-        from todo_app.linear.notifications import build_notification_center
-    except ImportError:  # pragma: no cover - notifications land in a later change
-        build_notification_center = None
-    if build_notification_center is not None:
-        notifications = build_notification_center(mirror)
-    return LinearService(build_source(), mirror, notifications=notifications)
+    return LinearService(build_source(), mirror, notifications=build_notification_center(mirror))
 
 
 def get_service() -> Optional[LinearService]:
