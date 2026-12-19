@@ -6,14 +6,17 @@ import argparse
 import json
 import logging
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from todo_app import settings
+from todo_app.linear import config as linear_config
+from todo_app.linear import runtime as linear_runtime
 from todo_app.todo_categories import TodoCategoryRegistry
 from todo_app.todo_manager import TodoManager
 from todo_app.reminders.summary import build_reminder_summary
@@ -27,6 +30,14 @@ TODO_CALENDAR_WINDOW_DAYS = 7
 DEFAULT_HOST = settings.OVERLAY_HOST
 DEFAULT_PORT = settings.OVERLAY_PORT
 DEFAULT_URL = f"http://{DEFAULT_HOST}:{DEFAULT_PORT}"
+# The menu bar panel loads from file://, so its requests carry `Origin: null`, which a
+# sandboxed iframe on any website can send too. The menu bar injects this per-process
+# token into the panel; Linear routes require it whenever the Origin isn't the overlay's
+# own loopback origin. See _linear_request_allowed.
+PANEL_TOKEN = secrets.token_urlsafe(24)
+PANEL_TOKEN_HEADER = "X-Todo-Panel-Token"
+LOOPBACK_HOSTNAMES = ("127.0.0.1", "localhost")
+_UNSET = object()
 
 
 class TodoOverlayServer(ThreadingHTTPServer):
@@ -34,8 +45,10 @@ class TodoOverlayServer(ThreadingHTTPServer):
 
     allow_reuse_address = True
 
-    def __init__(self, server_address: tuple[str, int], request_handler):
+    def __init__(self, server_address: tuple[str, int], request_handler, linear_service: Any = _UNSET):
         super().__init__(server_address, request_handler)
+        # None when Linear sync is off: no cards, no worker, status says enabled=false.
+        self.linear = linear_runtime.get_service() if linear_service is _UNSET else linear_service
         self.todo_manager = TodoManager()
         self.category_registry = TodoCategoryRegistry()
         self.default_user = self.todo_manager.normalize_user(None)
@@ -45,6 +58,28 @@ class TodoOverlayServer(ThreadingHTTPServer):
 
 def _is_calendar_todo(todo: Dict[str, Any]) -> bool:
     return str(todo.get("source_type") or "").lower() == "calendar"
+
+
+def _is_external_readonly(todo: Dict[str, Any]) -> bool:
+    """Todos owned by another system (calendar events, Linear issues): no local writes."""
+    return str(todo.get("source_type") or "").lower() in {"calendar", "linear"}
+
+
+def _is_linear_id(todo_id: str) -> bool:
+    return unquote(str(todo_id or "")).lower().startswith(linear_config.CARD_ID_PREFIX)
+
+
+def _reserved_category_error(name: Any, linear_team_names: List[str]) -> Optional[str]:
+    """Category names Linear's reserved groups own (D6), or None when the name is free."""
+    normalized = _normalize_group_name(name)
+    if not normalized:
+        return None
+    lowered = normalized.lower()
+    if lowered.startswith(linear_config.GROUP_PREFIX.rstrip(":")) or lowered in {
+        team.lower() for team in linear_team_names
+    }:
+        return linear_config.ERROR_RESERVED_CATEGORY.format(name=normalized)
+    return None
 
 
 def _source_metadata_dict(todo: Dict[str, Any]) -> Dict[str, Any]:
@@ -366,6 +401,10 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 self._handle_list(parsed.query)
                 return
 
+            if parsed.path == "/api/linear/status":
+                self._handle_linear_status()
+                return
+
             route = self._todo_route(parsed.path)
             if route and route["action"] == "chain":
                 self._handle_chain(route["todo_id"], parsed.query)
@@ -384,6 +423,8 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 return
 
             route = self._todo_route(parsed.path)
+            if self._refuse_linear_todo_route(route):
+                return
             if route and route["action"] == "complete":
                 self._handle_toggle(route["todo_id"], completed=True)
                 return
@@ -405,6 +446,8 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
         def do_PATCH(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
             route = self._todo_route(parsed.path)
+            if self._refuse_linear_todo_route(route):
+                return
             if route and route["action"] == "update":
                 self._handle_update(route["todo_id"])
                 return
@@ -418,6 +461,8 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 return
 
             route = self._todo_route(parsed.path)
+            if self._refuse_linear_todo_route(route):
+                return
             if route and route["action"] == "delete":
                 self._handle_delete(route["todo_id"])
                 return
@@ -433,7 +478,8 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 normalized = "/index.html"
 
             requested = (STATIC_DIR / normalized.lstrip("/")).resolve()
-            if STATIC_DIR not in requested.parents and requested != STATIC_DIR:
+            # Generated files (the menu bar's _menubar_index.html holds the panel token).
+            if requested.name.startswith("_") or (STATIC_DIR not in requested.parents and requested != STATIC_DIR):
                 self._send_json({"success": False, "error": "Forbidden."}, status=HTTPStatus.FORBIDDEN)
                 return
 
@@ -460,8 +506,13 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
             manager = self.server.todo_manager
             user = self._query_value(query, "user") or self.server.default_user
             cached_calendar_todos = _load_cached_calendar_todos(manager, user=user)
+            include_backlog = self._query_value(query, "linear_backlog") == "1"
+            linear_counts = {
+                mode: len(self._linear_cards(mode, include_backlog=include_backlog))
+                for mode in ("open", "due", "completed")
+            }
 
-            if not manager.is_available() and not cached_calendar_todos:
+            if not manager.is_available() and not cached_calendar_todos and not self.server.linear:
                 self._send_json(
                     {"success": False, "error": "Supabase is not available for todos."},
                     status=HTTPStatus.SERVICE_UNAVAILABLE,
@@ -485,9 +536,9 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 {
                     "success": True,
                     "counts": {
-                        "open": len(open_todos),
-                        "due": len(due_today),
-                        "completed": len(completed),
+                        "open": len(open_todos) + linear_counts["open"],
+                        "due": len(due_today) + linear_counts["due"],
+                        "completed": len(completed) + linear_counts["completed"],
                     },
                 }
             )
@@ -498,8 +549,9 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
             mode = (self._query_value(query, "mode") or "open").lower()
             limit = self._query_int(query, "limit", default=100, minimum=1, maximum=500)
             cached_calendar_todos = _load_cached_calendar_todos(manager, user=user)
+            linear_cards = self._linear_cards(mode, include_backlog=self._query_value(query, "linear_backlog") == "1")
 
-            if not manager.is_available() and not cached_calendar_todos:
+            if not manager.is_available() and not cached_calendar_todos and not self.server.linear:
                 self._send_json(
                     {"success": False, "error": "Supabase is not available for todos."},
                     status=HTTPStatus.SERVICE_UNAVAILABLE,
@@ -526,11 +578,12 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                     "success": True,
                     "mode": mode,
                     "user": user,
-                    "count": len(todos),
+                    "count": len(todos) + len(linear_cards),
+                    # Linear cards come pre-shaped from the mirror (linear/mapping.py).
                     "todos": [
                         _decorate_todo(todo, calendar_users=self.server.calendar_users)
                         for todo in todos
-                    ],
+                    ] + linear_cards,
                 }
             )
 
@@ -569,6 +622,7 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 payload = _parse_json_body(self)
                 user = str(payload.get("user") or self.server.default_user)
                 name = payload.get("name") or payload.get("category") or payload.get("group")
+                self._ensure_category_not_reserved(name)
                 category = self.server.category_registry.register(user, str(name or ""))
                 self._send_json(
                     {
@@ -635,6 +689,7 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                     raise ValueError("Title is required.")
 
                 user = str(payload.get("user") or self.server.default_user)
+                self._ensure_category_not_reserved(payload.get("group"))
                 todo = manager.create_todo(
                     user=user,
                     title=title,
@@ -705,6 +760,7 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 group = None
                 if group_supplied and not clear_group:
                     group = str(payload.get("group") or "").strip()
+                    self._ensure_category_not_reserved(group)
 
                 todo = manager.update_todo(
                     user=user,
@@ -963,8 +1019,70 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
             return None
 
         def _ensure_mutable(self, todo: Dict[str, Any]) -> None:
-            if _is_calendar_todo(todo):
-                raise PermissionError("Calendar-backed todos are read-only in the overlay.")
+            if _is_external_readonly(todo):
+                raise PermissionError("Calendar and Linear items are read-only in the overlay.")
+
+        def _ensure_category_not_reserved(self, name: Any) -> None:
+            linear = self.server.linear
+            error = _reserved_category_error(name, linear.reserved_team_names() if linear else [])
+            if error:
+                raise ValueError(error)
+
+        def _refuse_linear_todo_route(self, route: Optional[Dict[str, str]]) -> bool:
+            """Local-todo write routes never touch a linear: id (403)."""
+            if route and _is_linear_id(route["todo_id"]):
+                self._send_json({"success": False, "error": linear_config.ERROR_LOCAL_WRITE}, status=HTTPStatus.FORBIDDEN)
+                return True
+            return False
+
+        # -- Linear ---------------------------------------------------------------
+        def _linear_request_allowed(self) -> bool:
+            """Host/Origin guard for Linear routes (DNS rebinding and cross-site requests).
+
+            Host must be loopback (with this server's port when a port is given). Origin,
+            when present, must be this overlay's loopback origin; any other Origin (incl.
+            the file:// panel's "null") must carry the per-process panel token.
+            """
+            port = self.server.server_address[1]
+            host = (self.headers.get("Host") or "").strip().lower()
+            hostname, _, host_port = host.partition(":")
+            if hostname not in LOOPBACK_HOSTNAMES or (host_port and host_port != str(port)):
+                return False
+            origin = self.headers.get("Origin")
+            if origin is None:
+                return True
+            if origin.strip().lower() in {f"http://{name}:{port}" for name in LOOPBACK_HOSTNAMES}:
+                return True
+            token = self.headers.get(PANEL_TOKEN_HEADER) or ""
+            return secrets.compare_digest(token, PANEL_TOKEN)
+
+        def _linear_cards(self, mode: str, *, include_backlog: bool) -> List[Dict[str, Any]]:
+            linear = self.server.linear
+            if linear is None or not self._linear_request_allowed():
+                return []
+            try:
+                return linear.cards(mode, include_backlog=include_backlog)
+            except Exception:  # Linear must never break the todo list
+                logger.exception("Failed to build Linear cards")
+                return []
+
+        def _linear_service_or_refuse(self, *, write: bool = False):
+            linear = self.server.linear
+            if linear is None:
+                if write:
+                    self._send_json({"success": False, "error": linear_config.ERROR_DISABLED}, status=HTTPStatus.FORBIDDEN)
+                else:
+                    self._send_json({"success": True, "enabled": False})
+                return None
+            if not self._linear_request_allowed():
+                self._send_json({"success": False, "error": linear_config.ERROR_GUARD}, status=HTTPStatus.FORBIDDEN)
+                return None
+            return linear
+
+        def _handle_linear_status(self) -> None:
+            linear = self._linear_service_or_refuse()
+            if linear is not None:
+                self._send_json(linear.status_payload())
 
         def _query_value(self, query: str, key: str) -> Optional[str]:
             values = parse_qs(query).get(key, [])
@@ -1009,7 +1127,7 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
         def _cors_headers(self) -> None:
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Headers", f"Content-Type, {PANEL_TOKEN_HEADER}")
 
         def _send_json(self, payload: Dict[str, Any], *, status: HTTPStatus = HTTPStatus.OK) -> None:
             body = _json_bytes(payload)
@@ -1024,9 +1142,9 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
     return TodoOverlayHandler
 
 
-def create_server(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> TodoOverlayServer:
+def create_server(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, linear_service: Any = _UNSET) -> TodoOverlayServer:
     """Create a configured overlay server instance without starting it."""
-    return TodoOverlayServer((host, port), make_handler())
+    return TodoOverlayServer((host, port), make_handler(), linear_service=linear_service)
 
 
 def run_server(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> None:
@@ -1035,12 +1153,17 @@ def run_server(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> None:
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
     server = create_server(host=host, port=port)
+    # Standalone runs sync Linear themselves; inside the menu bar app, the app does.
+    if server.linear is not None:
+        server.linear.start()
     logger.info("Starting todo overlay on http://%s:%s", host, port)
     try:
         server.serve_forever()
     except KeyboardInterrupt:  # pragma: no cover - interactive shutdown
         logger.info("Stopping todo overlay")
     finally:
+        if server.linear is not None:
+            server.linear.stop()
         server.server_close()
 
 

@@ -90,8 +90,12 @@ case "${1:-}" in
     test)
         cd "$APP_DIR" && "$PYTHON" -m pytest -q
         ;;
+    linear-check)
+        # Fresh Linear fetch vs the local mirror; non-zero exit on drift (D8).
+        cd "$APP_DIR" && "$PYTHON" -m todo_app.linear.check
+        ;;
     *)
-        echo "Usage: todo [install|uninstall|start|stop|restart|show|open|status|logs|test]"
+        echo "Usage: todo [install|uninstall|start|stop|restart|show|open|status|logs|test|linear-check]"
         exit 1
         ;;
 esac

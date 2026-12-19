@@ -29,13 +29,17 @@ from AppKit import (
     NSViewWidthSizable,
     NSWindowCollectionBehaviorMoveToActiveSpace,
     NSWindowStyleMaskBorderless,
+    NSWorkspace,
+    NSWorkspaceDidWakeNotification,
 )
 from Foundation import NSDistributedNotificationCenter, NSObject, NSURL
 from WebKit import WKWebView, WKWebViewConfiguration
 
 from todo_app import settings
+from todo_app.linear import runtime as linear_runtime
+from todo_app.linear.mapping import safe_url
 from todo_app.mcp_server.http_transport import McpHttpServer
-from todo_app.overlay.server import DEFAULT_HOST, DEFAULT_PORT, DEFAULT_URL, STATIC_DIR, create_server
+from todo_app.overlay.server import DEFAULT_HOST, DEFAULT_PORT, DEFAULT_URL, PANEL_TOKEN, STATIC_DIR, create_server
 
 
 APP_NAME = "Todos"
@@ -46,7 +50,11 @@ DEFAULT_HEIGHT = 700
 HEADER_DRAG_LEFT_INSET = 14
 HEADER_DRAG_TOP_INSET = 14
 HEADER_DRAG_HEIGHT = 34
-HEADER_DRAG_RIGHT_INSET = 150
+# The native drag strip must stop short of the header buttons, or it swallows their clicks.
+# styles.css: 5 buttons (.header-icon-button, 30 px) + 4 gaps (.header-actions, 6 px)
+# + the card's 16 px right padding = 190 px, plus 6 px slack. The 5th button is the
+# Linear bell; it is only shown when Linear is on, and the extra inset is harmless when not.
+HEADER_DRAG_RIGHT_INSET = 196
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +154,12 @@ class TodoMenubarApp(NSObject):
         self.runtime = OverlayRuntime(host=host, port=port)
         # Shared MCP endpoint: clients connect here instead of each spawning a stdio server.
         self.mcp_endpoint = McpHttpServer()
+        # Linear mirror (None when off). Its failures must never take the app down.
+        try:
+            self.linear = linear_runtime.get_service()
+        except Exception:
+            logger.exception("Linear service unavailable")
+            self.linear = None
         self.overlay_url = DEFAULT_URL if (host, port) == (DEFAULT_HOST, DEFAULT_PORT) else f"http://{host}:{port}"
         self.status_item = None
         self.window = None
@@ -162,18 +176,67 @@ class TodoMenubarApp(NSObject):
         self._register_remote_notifications()
         self._load_overlay()
         self.mcp_endpoint.start()
+        self._start_linear()
         if self.show_on_launch:
             self.showWindow_(None)
 
     def applicationWillTerminate_(self, notification):  # noqa: N802
         NSDistributedNotificationCenter.defaultCenter().removeObserver_(self)
+        NSWorkspace.sharedWorkspace().notificationCenter().removeObserver_(self)
         self.mcp_endpoint.stop()
+        self._stop_linear()
         self.runtime.shutdown()
 
     def userContentController_didReceiveScriptMessage_(self, controller, message):  # noqa: N802
-        if message.body() == "hide":
+        body = message.body()
+        if body == "hide":
             logger.info("Panel close button pressed")
             self.hideWindow_(None)
+            return
+        try:
+            action, url = body["action"], body["url"]
+        except Exception:
+            logger.warning("Ignoring unknown panel message")
+            return
+        if action == "open_url":
+            self._open_linear_url(str(url))
+
+    def _open_linear_url(self, url: str) -> None:
+        """Opens Linear links from the panel. Nothing but https://linear.app/ is allowed."""
+        if safe_url(url) is None or any(character.isspace() for character in url):
+            logger.warning("Refused to open a non-Linear URL from the panel")
+            return
+        ns_url = NSURL.URLWithString_(url)
+        if ns_url is not None:
+            NSWorkspace.sharedWorkspace().openURL_(ns_url)
+
+    # -- Linear sync ----------------------------------------------------------
+    def _start_linear(self) -> None:
+        if self.linear is None:
+            return
+        try:
+            self.linear.start()
+            NSWorkspace.sharedWorkspace().notificationCenter().addObserver_selector_name_object_(
+                self, "systemDidWake:", NSWorkspaceDidWakeNotification, None
+            )
+        except Exception:
+            logger.exception("Linear sync failed to start; the app carries on without it")
+
+    def _stop_linear(self) -> None:
+        if self.linear is None:
+            return
+        try:
+            self.linear.stop()
+        except Exception:
+            logger.exception("Linear sync failed to stop cleanly")
+
+    def _linear_sync_soon(self) -> None:
+        """Panel opened or Mac woke: ask for a sync (the worker debounces to one per 10 s)."""
+        if self.linear is not None:
+            self.linear.sync_now()
+
+    def systemDidWake_(self, notification):  # noqa: N802
+        self._linear_sync_soon()
 
     def remoteToggle_(self, notification):  # noqa: N802
         logger.info("Received %s notification", TOGGLE_NOTIFICATION)
@@ -225,6 +288,7 @@ class TodoMenubarApp(NSObject):
         self.window.makeKeyAndOrderFront_(None)
         self.window.orderFrontRegardless()
         NSApp.activateIgnoringOtherApps_(True)
+        self._linear_sync_soon()
 
     def hideWindow_(self, sender):  # noqa: N802
         if self.window is not None:
@@ -383,7 +447,8 @@ class TodoMenubarApp(NSObject):
             html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
             html = html.replace('href="/styles.css"', 'href="styles.css"')
             html = html.replace('src="/app.js"', 'src="app.js"')
-            api_tag = f'<script>window.API_BASE="{base_url}";</script>'
+            # PANEL_TOKEN lets this file:// page (Origin: null) pass the Linear routes' guard.
+            api_tag = f'<script>window.API_BASE="{base_url}";window.PANEL_TOKEN="{PANEL_TOKEN}";</script>'
             html = html.replace("</head>", f"{api_tag}\n</head>", 1)
 
             tmp = STATIC_DIR / "_menubar_index.html"
