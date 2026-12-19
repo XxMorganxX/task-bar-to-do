@@ -858,3 +858,1175 @@ details[open] > .source-group-header::before {
     text-align: left;
   }
 }
+
+/* ── Linear (mirror with quick edits, tasks/linear-sync.md) ── */
+
+:root {
+  --linear: #8f99f0;
+  --linear-border: rgba(143, 153, 240, 0.38);
+}
+
+/* Header bell */
+
+.linear-inbox-button {
+  position: relative;
+}
+
+.linear-inbox-button.has-unseen {
+  color: var(--text);
+}
+
+.linear-inbox-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--accent-strong);
+  box-shadow: 0 0 0 2px var(--bg-panel-alt);
+  color: #fff;
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inbox panel */
+
+.panel-header.linear-inbox-header {
+  flex-direction: row;
+  align-items: center;
+}
+
+.linear-inbox-header .subtle {
+  margin-top: 2px;
+  font-size: 0.74rem;
+}
+
+.linear-inbox-header .ghost-button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.linear-inbox-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  max-height: 344px;
+  overflow-y: auto;
+}
+
+.linear-inbox-item {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid rgba(240, 246, 252, 0.10);
+  border-radius: 10px;
+  background: var(--bg-panel-alt);
+  color: var(--text);
+  text-align: left;
+  transition: border-color 100ms, background 100ms;
+}
+
+.linear-inbox-item:hover {
+  border-color: rgba(88, 166, 255, 0.45);
+  background: rgba(88, 166, 255, 0.08);
+}
+
+.linear-inbox-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.linear-inbox-item.is-unseen .linear-inbox-dot {
+  background: var(--accent);
+}
+
+.linear-inbox-main {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.linear-inbox-title {
+  font-size: 0.84rem;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.linear-inbox-item.is-unseen .linear-inbox-title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.linear-inbox-detail {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.linear-inbox-subtitle {
+  color: var(--muted);
+  font-size: 0.74rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.linear-inbox-time {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  padding-top: 2px;
+}
+
+/* The strip that opens the Linear block */
+
+.linear-strip {
+  /* Sticky both ways: while the Linear block is below the fold the strip rides the bottom
+     edge of the panel, and once you scroll into Linear it rides the top. Freshness is on
+     screen wherever the list is scrolled, so a Linear card is never silently stale. */
+  position: sticky;
+  top: 0;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 5px 6px 5px 6px;
+  border: 1px solid var(--linear-border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  min-width: 0;
+}
+
+.linear-strip.is-pinned-bottom::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  bottom: 100%;
+  height: 44px;
+  background: linear-gradient(to bottom, rgba(13, 17, 23, 0), rgba(13, 17, 23, 0.94));
+  pointer-events: none;
+}
+
+.linear-strip-source {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 0.74rem;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: background 100ms;
+}
+
+.linear-strip-source:hover {
+  background: var(--bg-panel-alt);
+}
+
+.linear-strip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  flex-shrink: 0;
+}
+
+.linear-strip-name,
+.linear-strip-separator {
+  flex-shrink: 0;
+}
+
+.linear-strip-name {
+  color: var(--linear);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.linear-strip-freshness {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.linear-strip.is-error {
+  border-color: rgba(248, 81, 73, 0.34);
+}
+
+.linear-strip.is-error .linear-strip-dot {
+  background: var(--danger);
+}
+
+.linear-strip.is-error .linear-strip-freshness {
+  color: #ffb4ad;
+}
+
+.linear-backlog-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 4px 8px 4px 10px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+  transition: background 100ms, color 100ms;
+}
+
+.linear-backlog-toggle:hover {
+  background: var(--bg-panel-alt);
+  color: var(--text);
+}
+
+.linear-backlog-toggle.is-active {
+  color: var(--text);
+}
+
+.linear-switch {
+  position: relative;
+  width: 24px;
+  height: 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel-alt);
+  transition: background 120ms, border-color 120ms;
+}
+
+.linear-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 120ms, background 120ms;
+}
+
+.linear-backlog-toggle.is-active .linear-switch {
+  background: var(--accent-strong);
+  border-color: rgba(88, 166, 255, 0.65);
+}
+
+.linear-backlog-toggle.is-active .linear-switch::after {
+  transform: translateX(10px);
+  background: #fff;
+}
+
+/* Linear team groups */
+
+.source-group.is-linear > .source-group-header {
+  border-color: var(--linear-border);
+}
+
+.linear-team-key {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--linear-border);
+  border-radius: 6px;
+  color: var(--linear);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.64rem;
+  font-weight: 500;
+  vertical-align: 1px;
+}
+
+.todo-card.is-linear .todo-title {
+  line-height: 1.3;
+}
+
+/* Backlog only shows when asked for, and stays quieter than active work. */
+.todo-card.is-linear.is-backlog .todo-title {
+  color: #c9d1d9;
+  font-weight: 500;
+}
+
+.linear-parent-icon {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.linear-open-button {
+  flex-shrink: 0;
+  border-color: rgba(88, 166, 255, 0.32);
+  color: var(--accent);
+}
+
+.badge.linear-id {
+  border-color: var(--linear-border);
+  color: var(--linear);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.66rem;
+  white-space: nowrap;
+}
+
+/* ── Linear: strip controls, time buckets, the state-rail card ───────── */
+
+.linear-strip {
+  flex-wrap: wrap;
+}
+
+.linear-strip-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.linear-group-by {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel-alt);
+}
+
+.linear-group-by-option {
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+.linear-group-by-option:hover {
+  color: var(--text);
+}
+
+.linear-group-by-option.is-active {
+  background: rgb(24, 52, 92);
+  color: var(--accent);
+}
+
+/* Time-bucket group headers */
+
+.linear-group-hint {
+  margin-left: 9px;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 400;
+}
+
+.source-group.is-linear[data-time-bucket] > .source-group-header {
+  cursor: pointer;
+}
+
+.source-group[data-time-bucket="overdue"] .source-group-label {
+  color: #ffb4ad;
+}
+
+.source-group[data-time-bucket="overdue"] .linear-group-hint {
+  color: var(--muted);
+}
+
+/* State sub-labels inside a large bucket */
+
+.linear-sublabel {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: #c9d1d9;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.linear-sublabel:first-child {
+  margin-top: 0;
+}
+
+.linear-sublabel[data-state-rank="0"] {
+  color: #f2cc60;
+  border-color: rgba(210, 153, 34, 0.34);
+}
+
+.linear-sublabel[data-state-rank="2"] {
+  color: var(--muted);
+  border-style: dashed;
+}
+
+.linear-sublabel-count {
+  color: var(--muted);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* Card pieces */
+
+.todo-card.is-linear[data-action="toggle-linear"] {
+  cursor: pointer;
+}
+
+.linear-state-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: #c9d1d9;
+}
+
+.linear-state-icon[data-state-type="backlog"] {
+  color: var(--muted);
+}
+
+.linear-state-icon[data-state-type="started"] {
+  color: #f2cc60;
+}
+
+.linear-state-icon[data-state-type="triage"] {
+  color: #f0a35e;
+}
+
+.linear-state-icon[data-state-type="completed"] {
+  color: var(--linear);
+}
+
+.linear-state-icon[data-state-type="canceled"] {
+  color: var(--muted);
+}
+
+.linear-due {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: #9cdcfe;
+  font-size: 0.74rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.linear-due.is-overdue,
+.badge.due.is-overdue {
+  color: #ffb4ad;
+}
+
+.linear-due-icon {
+  transition: opacity 100ms;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  flex-shrink: 0;
+}
+
+.linear-excerpt {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.linear-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 3px;
+  overflow: hidden;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+
+.linear-meta > span {
+  white-space: nowrap;
+}
+
+/* Each item carries its "·" in a left gutter that slides under the container's edge when
+   the item starts a line, so separators only ever show between two items. */
+.linear-meta > .linear-meta-item {
+  position: relative;
+  margin-left: -15px;
+  margin-right: 15px;
+  padding-left: 15px;
+}
+
+.linear-meta > .linear-meta-item::before {
+  content: "·";
+  position: absolute;
+  left: 0;
+  width: 15px;
+  text-align: center;
+  color: var(--muted);
+  opacity: 0.55;
+}
+
+.linear-meta-id {
+  color: var(--linear);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.66rem;
+}
+
+.linear-meta-state[data-state-type="started"] {
+  color: #f2cc60;
+}
+
+.linear-meta-state[data-state-type="unstarted"],
+.linear-meta-state[data-state-type="triage"] {
+  color: #c9d1d9;
+}
+
+.linear-meta-state[data-state-type="backlog"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The word that makes backlog unmistakable, wherever the card is. */
+.linear-backlog-tag {
+  padding: 0 6px;
+  border: 1px dashed rgba(139, 148, 158, 0.75);
+  border-radius: 5px;
+  color: #c9d1d9;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.linear-meta-priority.is-urgent {
+  color: #ffb4ad;
+}
+
+.linear-meta-priority.is-high {
+  color: #f0a35e;
+}
+
+.linear-meta-parent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.linear-open-link {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.linear-open-link:hover {
+  text-decoration: underline;
+}
+
+/* Backlog cards: a dashed outline that echoes the dashed state ring, and no tint. */
+.todo-card.linear-card-c.is-backlog {
+  border-style: dashed;
+  border-left-style: solid;
+  border-color: rgba(139, 148, 158, 0.55);
+  border-left-color: rgba(139, 148, 158, 0.55);
+  background-image: none;
+}
+
+/* Expanded body */
+
+.linear-details {
+  display: grid;
+  gap: 10px;
+}
+
+.linear-description {
+  color: #c9d1d9;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.linear-description.is-empty,
+.linear-description-more {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-style: italic;
+}
+
+.linear-description-more {
+  margin-top: -4px;
+}
+
+.linear-fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid rgba(240, 246, 252, 0.10);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  font-size: 0.74rem;
+}
+
+.linear-fields dt {
+  color: var(--muted);
+}
+
+.linear-fields dd {
+  margin: 0;
+  color: var(--text);
+}
+
+/* The state-rail card */
+
+.linear-card-c {
+  padding: 11px 14px 10px 12px;
+}
+
+.linear-c-head {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 9px;
+}
+
+.linear-c-head .linear-state-icon {
+  margin-top: 3px;
+}
+
+.linear-c-head .todo-title {
+  font-size: 0.88rem;
+  line-height: 1.32;
+}
+
+.linear-c-head .linear-due {
+  margin-top: 2px;
+  font-size: 0.72rem;
+}
+
+.linear-collapse-hint {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.linear-card-c .linear-excerpt,
+.linear-card-c .linear-details,
+.linear-c-foot {
+  margin-left: 23px;
+}
+
+.linear-card-c .linear-excerpt {
+  margin-top: 4px;
+}
+
+.linear-card-c .linear-details {
+  margin-top: 8px;
+}
+
+.linear-c-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 7px;
+}
+
+.linear-card-c.is-backlog .todo-title {
+  color: #c9d1d9;
+  font-weight: 500;
+}
+
+.linear-card-c.is-expanded .linear-c-foot {
+  margin-top: 10px;
+}
+
+/* ── Linear quick edits: controls on the card ─────────────────────────── */
+
+/* A control looks like the text it replaces. The affordance shows on hover. */
+.linear-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-right: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+:not(.linear-meta) > .linear-control {
+  padding-left: 0;
+}
+
+.linear-control-caret {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: 3px;
+  transform: translateY(-50%);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  transition: opacity 100ms;
+}
+
+.linear-card-c.is-editable:hover .linear-control-caret,
+.linear-card-c.is-editable.is-hover .linear-control-caret,
+.linear-control:focus-visible .linear-control-caret {
+  opacity: 0.75;
+}
+
+.linear-control:hover .linear-control-caret,
+.linear-control.is-open .linear-control-caret {
+  opacity: 1;
+}
+
+/* The due date ends the first line, flush with "Open" below it, so a caret hung off its
+   right edge would stick out past that edge. There the caret takes the calendar icon's slot
+   instead, the way the check takes the state icon's slot on the complete button. */
+.linear-c-head > .linear-control .linear-control-caret {
+  left: 1.5px;
+  margin-left: 0;
+}
+
+.linear-card-c.is-editable:hover .linear-c-head > .linear-control .linear-due-icon,
+.linear-card-c.is-editable.is-hover .linear-c-head > .linear-control .linear-due-icon,
+.linear-c-head > .linear-control:focus-visible .linear-due-icon,
+.linear-c-head > .linear-control.is-open .linear-due-icon {
+  opacity: 0;
+}
+
+/* The caret borrows the gutter where the next item's "·" sits, so nothing moves on hover. */
+.linear-card-c.is-editable:hover .linear-control.linear-meta-item + .linear-meta-item::before,
+.linear-card-c.is-editable.is-hover .linear-control.linear-meta-item + .linear-meta-item::before {
+  opacity: 0;
+}
+
+.linear-control:hover > span:not(.linear-backlog-tag),
+.linear-control.is-open > span:not(.linear-backlog-tag) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.linear-control:hover > .linear-backlog-tag,
+.linear-control.is-open > .linear-backlog-tag {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.linear-control.is-pending,
+.linear-assign-button.is-pending,
+.todo-title.is-pending {
+  animation: linear-pending 700ms ease-in-out infinite alternate;
+}
+
+@keyframes linear-pending {
+  from { opacity: 1; }
+  to { opacity: 0.4; }
+}
+
+.linear-c-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.linear-add-date {
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  opacity: 0;
+  transition: opacity 100ms;
+}
+
+.linear-card-c.is-editable:hover .linear-add-date,
+.linear-card-c.is-editable.is-hover .linear-add-date,
+.linear-add-date:focus-visible,
+.linear-add-date.is-open {
+  opacity: 1;
+}
+
+/* Complete: the state icon is the button */
+
+.linear-complete-button {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+
+.linear-complete-button::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+
+.linear-c-head .linear-complete-button .linear-state-icon {
+  margin-top: 0;
+  transition: opacity 100ms;
+}
+
+.linear-complete-check {
+  position: absolute;
+  inset: 0;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--success);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  transition: opacity 100ms;
+}
+
+.linear-complete-button:hover .linear-complete-check,
+.linear-complete-button:focus-visible .linear-complete-check,
+.linear-complete-button.is-hover .linear-complete-check {
+  opacity: 1;
+}
+
+.linear-complete-button:hover .linear-state-icon,
+.linear-complete-button:focus-visible .linear-state-icon,
+.linear-complete-button.is-hover .linear-state-icon {
+  opacity: 0;
+}
+
+/* "Done · Undo" */
+
+.linear-card-c.is-just-completed {
+  cursor: default;
+  background-image: none;
+}
+
+.linear-card-c.is-just-completed .linear-c-head {
+  align-items: center;
+}
+
+.linear-card-c.is-just-completed .linear-state-icon {
+  margin-top: 0;
+}
+
+.linear-card-c.is-just-completed .todo-title {
+  color: var(--muted);
+  font-weight: 500;
+  text-decoration: line-through;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.linear-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.linear-done-word {
+  color: #9ae6a4;
+}
+
+.linear-done-separator {
+  color: var(--muted);
+  opacity: 0.55;
+}
+
+.linear-undo-button {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.linear-undo-button:hover {
+  text-decoration: underline;
+}
+
+/* A card that just changed section */
+
+.todo-card.is-moved {
+  animation: linear-moved 1800ms ease-out;
+}
+
+@keyframes linear-moved {
+  0%, 35% { box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.8); }
+  100% { box-shadow: 0 0 0 2px rgba(88, 166, 255, 0); }
+}
+
+/* Expanded card: editable title, field controls, assign toggle */
+
+.linear-card-c .todo-title.is-editable {
+  border-radius: 4px;
+  cursor: text;
+}
+
+.linear-card-c .todo-title.is-editable:hover {
+  background: rgba(240, 246, 252, 0.07);
+  box-shadow: 0 0 0 3px rgba(240, 246, 252, 0.07);
+}
+
+.linear-title-input {
+  display: block;
+  width: calc(100% + 12px);
+  margin: -4px -6px;
+  padding: 3px 5px;
+  border: 1px solid rgba(88, 166, 255, 0.6);
+  border-radius: 7px;
+  background: var(--bg-panel-alt);
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.32;
+  resize: none;
+  overflow: hidden;
+}
+
+.linear-fields .linear-control {
+  gap: 7px;
+  color: var(--text);
+}
+
+.linear-fields .linear-control.is-overdue {
+  color: #ffb4ad;
+}
+
+.linear-fields .linear-control-caret {
+  position: static;
+  margin-left: 0;
+  transform: none;
+  opacity: 0.6;
+}
+
+.linear-fields .linear-state-icon,
+.linear-fields .linear-priority-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.linear-assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.linear-assign-button {
+  padding: 1px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-panel-alt);
+  color: var(--text);
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+
+.linear-assign-button:hover {
+  border-color: rgba(88, 166, 255, 0.45);
+}
+
+.linear-priority-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: #c9d1d9;
+}
+
+.linear-priority-icon[data-priority="1"] {
+  color: #ff9d94;
+}
+
+.linear-priority-icon[data-priority="0"] {
+  color: var(--muted);
+}
+
+/* Menus and the due-date popover */
+
+.linear-popover {
+  position: absolute;
+  z-index: 80;
+  overflow-y: auto;
+}
+
+.linear-menu {
+  min-width: 196px;
+  max-width: calc(100vw - 16px);
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgb(22, 27, 34);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6);
+}
+
+.linear-menu-heading {
+  padding: 6px 9px 2px;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.linear-menu-heading:first-child {
+  padding-top: 3px;
+}
+
+.linear-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.linear-menu-item:hover,
+.linear-menu-item:focus-visible {
+  background: rgba(88, 166, 255, 0.16);
+  outline: none;
+}
+
+.linear-menu-item.is-danger {
+  color: #ffb4ad;
+}
+
+.linear-menu-label {
+  flex: 1;
+}
+
+.linear-menu-hint {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.linear-menu-check {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.linear-menu-divider {
+  height: 1px;
+  margin: 5px 4px;
+  background: rgba(240, 246, 252, 0.10);
+}
+
+.linear-menu-date {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 5px 3px 9px;
+  color: var(--text);
+  font-size: 0.78rem;
+}
+
+.linear-menu-date input {
+  width: auto;
+  padding: 3px 7px;
+  border-radius: 7px;
+  font-size: 0.74rem;
+  color-scheme: dark;
+}
+
+.linear-due-menu {
+  min-width: 236px;
+}
+
+/* Toast */
+
+.toast {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  z-index: 90;
+  padding: 10px 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgb(22, 27, 34);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6);
+  color: var(--text);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.toast.is-error {
+  border-color: rgba(248, 81, 73, 0.5);
+  background: rgb(54, 25, 27);
+  color: #ffd5d0;
+}
