@@ -13,6 +13,10 @@ API_URL = "https://api.linear.app/graphql"
 HTTP_TIMEOUT_SECONDS = 20
 # Linear caps `first` at 250; 100 keeps each page's query complexity well inside budget.
 PAGE_SIZE = 100
+# Teams and their workflow states are nested connections, so their sizes multiply. Linear
+# refused 100 x 100 ("Query too complex"); 25 x 100 stays at a quarter of that.
+TEAMS_PAGE_SIZE = 25
+TEAM_STATES_PAGE_SIZE = 100
 # Guard against a runaway pagination loop (100 pages x 100 issues = 10k issues).
 MAX_PAGES = 100
 # Back off before Linear does: when fewer requests than this remain in the window,
@@ -139,16 +143,16 @@ query IssueIds($first: Int!, $after: String) {
 }
 """
 
-TEAMS_QUERY = """
+TEAMS_QUERY = ("""
 query Teams($first: Int!) {
   teams(first: $first) {
     nodes {
       id key name
-      states(first: 100) { nodes { id name type position } }
+      states(first: %(states)d) { nodes { id name type position } }
     }
   }
 }
-"""
+""" % {"states": TEAM_STATES_PAGE_SIZE})
 
 VIEWER_QUERY = """
 query Viewer { viewer { id name } }

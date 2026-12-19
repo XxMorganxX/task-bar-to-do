@@ -61,7 +61,7 @@ class LinearGraphQLSource(LinearSource):
         return dict(data.get("viewer") or {})
 
     def fetch_teams(self) -> List[Dict[str, Any]]:
-        data = self._request(config.TEAMS_QUERY, {"first": config.PAGE_SIZE})
+        data = self._request(config.TEAMS_QUERY, {"first": config.TEAMS_PAGE_SIZE})
         teams = []
         for node in (data.get("teams") or {}).get("nodes") or []:
             states = ((node.get("states") or {}).get("nodes")) or []

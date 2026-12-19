@@ -483,3 +483,10 @@ correctness never depends on webhook delivery.
 - [ ] `./todo linear-check` reports zero drift, then the Phase 2 and 3b live exits
       (edit in Linear → panel within one poll; each of the six edits from the panel on a
       throwaway issue in the personal team).
+- 2026-12-19: Phase 0 with the real key. The key authenticates in the raw `Authorization`
+  header; the viewer, issues (incremental and all-ids), and inbox queries work live. The
+  teams query failed with "Query too complex": teams(first: 100) x states(first: 100) is
+  10,000 nodes. Now 25 x 100 (`TEAMS_PAGE_SIZE`, `TEAM_STATES_PAGE_SIZE`), with a
+  regression test on the product. After the fix, `./todo linear-check` reports no drift
+  (109 issues in mirror and Linear). The key sees 3 of the workspace's 4 teams; one work
+  team isn't visible to it (a key or team-access setting, not a code issue).

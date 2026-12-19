@@ -115,3 +115,15 @@ def test_unauthorized_is_reported_plainly():
     with pytest.raises(LinearSourceError) as error:
         LinearGraphQLSource(KEY, transport=transport).viewer()
     assert "401" in str(error.value)
+
+
+def test_teams_query_stays_inside_linears_complexity_limit():
+    # Linear refused teams(first: 100) x states(first: 100) live with "Query too complex".
+    # Nested connections multiply, so the worst-case node count must stay well under 10,000.
+    import re
+
+    transport = FakeTransport([(200, {}, {"data": {"teams": {"nodes": []}}})])
+    LinearGraphQLSource(KEY, transport=transport).fetch_teams()
+    request = transport.requests[0]["body"]
+    states_first = int(re.search(r"states\(first:\s*(\d+)\)", request["query"]).group(1))
+    assert request["variables"]["first"] * states_first <= 2500
