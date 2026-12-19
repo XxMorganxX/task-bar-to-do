@@ -69,3 +69,18 @@ def _load_calendar_users() -> dict:
 
 
 CALENDAR_USERS = _load_calendar_users()
+
+
+# -- Linear mirror (optional; see tasks/linear-sync.md) -------------------------
+# Off unless LINEAR_SYNC_ENABLED is true AND a key (or the dev fake source) is set.
+# The key is a personal API key with read + write scope; it is never logged.
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+LINEAR_API_KEY = os.environ.get("LINEAR_API_KEY", "").strip()
+LINEAR_SYNC_ENABLED = _env_flag("LINEAR_SYNC_ENABLED")
+# DEV/TEST ONLY: serve synthetic issues from FakeLinearSource instead of calling Linear.
+LINEAR_DEV_FAKE_SOURCE = _env_flag("LINEAR_DEV_FAKE_SOURCE")
+LINEAR_STATE_DIR = Path(os.environ.get("LINEAR_STATE_DIR") or (STATE_ROOT / "linear"))
+LINEAR_MIRROR_PATH = LINEAR_STATE_DIR / "mirror.json"
