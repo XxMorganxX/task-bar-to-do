@@ -447,6 +447,8 @@ correctness never depends on webhook delivery.
   (curl), or the token. Files starting with `_` (the generated `_menubar_index.html` that
   holds the token) are no longer served. If an overlay from another process already owns
   the port, the tokens won't match and the panel shows no Linear cards.
+  *Superseded 2026-12-23:* one access key now covers every API route; see
+  [require-overlay-access-key.md](require-overlay-access-key.md).
 - **Separate GraphQL requests per tick** (issues, inbox; teams and viewer at start and
   every 10 minutes) rather than one combined request. About 240 requests an hour, still
   well inside Linear's limits, and simpler error handling per part.

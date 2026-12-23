@@ -107,7 +107,6 @@ ERROR_NO_VIEWER = "Linear has not been synced yet, so 'me' is unknown. Try again
 ERROR_LINEAR_REJECTED = "Linear did not accept the change: {reason}"
 ERROR_LOCAL_WRITE = "Linear issues can't be changed through the todo routes."
 ERROR_RESERVED_CATEGORY = "'{name}' is reserved for Linear. Pick another category name."
-ERROR_GUARD = "Request refused: it must come from the local panel."
 ERROR_RATE_LIMITED = "Linear rate limit reached; retrying after it resets."
 
 # -- GraphQL (the only queries and the one mutation the app sends) -------------

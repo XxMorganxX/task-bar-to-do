@@ -51,6 +51,23 @@ Logs go to `~/Library/Logs/todo-app/menubar.log`.
 To run without launchd: `./venv/bin/python -m todo_app.menubar --show`, or just the web
 server: `./venv/bin/python -m todo_app.overlay`.
 
+### Access key
+
+The API on port 8421 listens only on this Mac, refuses requests from other websites, and
+requires a private key on every request. The key is generated on first run and kept in
+`state/overlay_access_key`, readable only by your macOS user and gitignored.
+
+- The menu bar panel gets the key automatically.
+- In a browser, open the page once with `./todo open` or from the menu bar. That browser then
+  remembers the key; the plain address in a new browser shows an "access key" message instead.
+- Scripts can send the header themselves:
+
+  ```bash
+  curl -H @<(./venv/bin/python -m todo_app.overlay.access_key) http://127.0.0.1:8421/api/health
+  ```
+
+To replace the key, delete the file, run `./todo restart`, then `./todo open`.
+
 ### Claude Code (MCP)
 
 With the menu bar app running, point Claude Code at the endpoint it serves. Every session
@@ -118,8 +135,7 @@ Undo), change state (that team's own states, which covers moving in or out of ba
 set or clear the due date, set priority, rename, and assign to yourself or unassign.
 Descriptions, comments, labels, creating and deleting stay in Linear ("Open ↗"). The
 overlay server checks every edit against that allowlist and against the issue's team,
-only accepts it from the panel itself (loopback Host, same-origin or the panel's
-per-process token), and writes an audit line to the app log. Quick-add todos never go to
+only accepts it with the app's [access key](#access-key), and writes an audit line to the app log. Quick-add todos never go to
 Linear.
 
 ### The `briefing_announcements` table

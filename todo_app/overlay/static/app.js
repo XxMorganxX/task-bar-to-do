@@ -291,16 +291,36 @@ function buildMailtoUrl(recipients, subject, body) {
   return `mailto:${recipients.map((recipient) => encodeMailtoComponent(recipient)).join(",")}${query}`;
 }
 
+const ACCESS_KEY_STORAGE_KEY = "todo.overlay.accessKey";
+
+/*
+ * Every API request needs the app's private key. The menu bar injects it into the panel.
+ * `todo open` passes it to the browser page in the URL fragment, which is moved into
+ * localStorage so reloads and bookmarks of the plain address keep working.
+ */
+function loadAccessKey() {
+  if (window.ACCESS_KEY) return window.ACCESS_KEY;
+  const keyFromUrl = new URLSearchParams(window.location.hash.slice(1)).get("key");
+  try {
+    if (keyFromUrl) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      window.localStorage.setItem(ACCESS_KEY_STORAGE_KEY, keyFromUrl);
+    }
+    return keyFromUrl || window.localStorage.getItem(ACCESS_KEY_STORAGE_KEY) || "";
+  } catch (error) {
+    return keyFromUrl || "";
+  }
+}
+
+const accessKey = loadAccessKey();
+
 async function fetchJson(path, options = {}) {
   const url = (window.API_BASE || "") + path;
-  // The menu bar panel loads from file:// (Origin: null), so it proves itself to the
-  // Linear routes with the per-process token the menu bar injects next to API_BASE.
-  const panelTokenHeader = window.PANEL_TOKEN ? { "X-Todo-Panel-Token": window.PANEL_TOKEN } : {};
   const response = await fetch(url, {
     ...options,
     headers: {
       "Content-Type": "application/json",
-      ...panelTokenHeader,
+      "X-Todo-Key": accessKey,
       ...(options.headers || {}),
     },
   });

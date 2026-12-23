@@ -13,6 +13,10 @@ from zoneinfo import ZoneInfo
 from todo_app.linear.fake_source import FakeLinearSource
 from todo_app.linear.mirror import LinearMirror
 from todo_app.linear.runtime import LinearService
+from todo_app.overlay.access_key import ACCESS_KEY_HEADER
+
+
+ACCESS_KEY = "test-access-key"
 
 
 class FakeTodoManager:
@@ -63,6 +67,7 @@ def running_overlay(tmp_path, linear_service):
 
     manager = FakeTodoManager()
     with patch.object(overlay_server, "TodoManager", lambda: manager), \
+         patch.object(overlay_server, "load_or_create_access_key", lambda: ACCESS_KEY), \
          patch.object(overlay_server, "TodoCategoryRegistry", lambda: TodoCategoryRegistry(state_root=tmp_path)), \
          patch.object(overlay_server, "get_calendar_users", lambda: []), \
          patch.object(overlay_server, "get_default_calendar_user", lambda: None), \
@@ -82,10 +87,13 @@ class Client:
     def __init__(self, port):
         self.port = port
 
-    def request(self, method, path, body=None, headers=None):
+    def request(self, method, path, body=None, headers=None, key=ACCESS_KEY):
+        """Send the access key like the app does; pass key=None to leave it out."""
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         payload = json.dumps(body).encode() if body is not None else None
         all_headers = {"Content-Type": "application/json"} if payload is not None else {}
+        if key is not None:
+            all_headers[ACCESS_KEY_HEADER] = key
         all_headers.update(headers or {})
         connection.request(method, path, body=payload, headers=all_headers)
         response = connection.getresponse()

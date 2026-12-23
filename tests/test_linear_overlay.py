@@ -104,17 +104,16 @@ def test_ordinary_category_name_still_works(tmp_path, service):
 def test_cross_site_origin_gets_no_linear_data(tmp_path, service):
     with running_overlay(tmp_path, service) as (client, _):
         status, _ = client.get("/api/linear/status", headers={"Origin": "https://evil.example"})
-        _, todos = client.get("/api/todos?mode=open", headers={"Origin": "https://evil.example"})
-    assert status == 403
-    assert linear_cards(todos["todos"]) == []
+        list_status, todos = client.get("/api/todos?mode=open", headers={"Origin": "https://evil.example"})
+    assert status == 403 and list_status == 403
+    assert "todos" not in todos
 
 
-def test_file_panel_with_token_is_allowed(tmp_path, service):
-    headers = {"Origin": "null", overlay_server.PANEL_TOKEN_HEADER: overlay_server.PANEL_TOKEN}
+def test_file_panel_needs_the_access_key(tmp_path, service):
     with running_overlay(tmp_path, service) as (client, _):
-        status, _ = client.get("/api/linear/status", headers=headers)
-        refused, _ = client.get("/api/linear/status", headers={"Origin": "null"})
-    assert status == 200 and refused == 403
+        status, _ = client.get("/api/linear/status", headers={"Origin": "null"})
+        refused, _ = client.get("/api/linear/status", headers={"Origin": "null"}, key=None)
+    assert status == 200 and refused == 401
 
 
 def test_foreign_host_header_is_refused(tmp_path, service):

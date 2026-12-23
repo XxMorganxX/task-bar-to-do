@@ -40,7 +40,13 @@ from todo_app.linear import runtime as linear_runtime
 from todo_app.linear.mapping import safe_url
 from todo_app.linear.notifications import badge_title
 from todo_app.mcp_server.http_transport import McpHttpServer
-from todo_app.overlay.server import DEFAULT_HOST, DEFAULT_PORT, DEFAULT_URL, PANEL_TOKEN, STATIC_DIR, create_server
+from todo_app.overlay.access_key import (
+    ACCESS_KEY_HEADER,
+    load_or_create_access_key,
+    open_in_browser,
+    write_private_text,
+)
+from todo_app.overlay.server import DEFAULT_HOST, DEFAULT_PORT, DEFAULT_URL, STATIC_DIR, create_server
 
 
 APP_NAME = "Todos"
@@ -121,7 +127,10 @@ class OverlayRuntime:
 
     def _healthy(self) -> bool:
         try:
-            with urllib.request.urlopen(f"{self.base_url}/api/health", timeout=1.5) as response:
+            request = urllib.request.Request(
+                f"{self.base_url}/api/health", headers={ACCESS_KEY_HEADER: load_or_create_access_key()}
+            )
+            with urllib.request.urlopen(request, timeout=1.5) as response:
                 return response.status == 200
         except (urllib.error.URLError, TimeoutError, ValueError):
             return False
@@ -326,9 +335,7 @@ class TodoMenubarApp(NSObject):
             urllib.request.urlopen(self.overlay_url, timeout=1.0).close()
         except Exception:
             pass
-        import webbrowser
-
-        webbrowser.open(self.overlay_url)
+        open_in_browser(self.overlay_url)
 
     def _build_main_menu(self) -> None:
         main_menu = NSMenu.alloc().init()
@@ -469,12 +476,12 @@ class TodoMenubarApp(NSObject):
             html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
             html = html.replace('href="/styles.css"', 'href="styles.css"')
             html = html.replace('src="/app.js"', 'src="app.js"')
-            # PANEL_TOKEN lets this file:// page (Origin: null) pass the Linear routes' guard.
-            api_tag = f'<script>window.API_BASE="{base_url}";window.PANEL_TOKEN="{PANEL_TOKEN}";</script>'
+            access_key = load_or_create_access_key()
+            api_tag = f'<script>window.API_BASE="{base_url}";window.ACCESS_KEY="{access_key}";</script>'
             html = html.replace("</head>", f"{api_tag}\n</head>", 1)
 
             tmp = STATIC_DIR / "_menubar_index.html"
-            tmp.write_text(html, encoding="utf-8")
+            write_private_text(tmp, html)
 
             file_url = NSURL.fileURLWithPath_(str(tmp))
             dir_url = NSURL.fileURLWithPath_(str(STATIC_DIR))

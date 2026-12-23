@@ -20,6 +20,9 @@ MANIFEST_DST="${REGISTRY_DIR}/todo-app.json"
 loaded() { launchctl print "${DOMAIN}/${LABEL}" >/dev/null 2>&1; }
 running() { launchctl print "${DOMAIN}/${LABEL}" 2>/dev/null | grep -q 'state = running'; }
 
+# The API needs the app's private key. Passed on a file descriptor, so it never shows in `ps`.
+api_health() { curl -sf -H @<("$PYTHON" -m todo_app.overlay.access_key) "${URL}/api/health"; }
+
 render() {
     sed -e "s|{{LABEL}}|${LABEL}|g" \
         -e "s|{{PYTHON}}|${PYTHON}|g" \
@@ -73,16 +76,16 @@ case "${1:-}" in
             post_notification MENUBAR_TOGGLE_NOTIFICATION
         else
             "$0" start
-            for _ in $(seq 1 40); do curl -sf "${URL}/api/health" >/dev/null && break; sleep 0.5; done
+            for _ in $(seq 1 40); do api_health >/dev/null && break; sleep 0.5; done
             post_notification MENUBAR_SHOW_NOTIFICATION
         fi
         ;;
     open)
-        open "$URL"
+        "$PYTHON" -c "import sys; from todo_app.overlay.access_key import open_in_browser; open_in_browser(sys.argv[1])" "$URL"
         ;;
     status)
         if running; then echo "running"; elif loaded; then echo "loaded, not running"; else echo "not loaded"; fi
-        curl -sf "${URL}/api/health" && echo || echo "overlay API not responding at ${URL}"
+        api_health && echo || echo "overlay API not responding at ${URL}"
         ;;
     logs)
         tail -f "$LOG_FILE"

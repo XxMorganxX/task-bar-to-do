@@ -26,6 +26,8 @@ CREDS_DIR = APP_ROOT / "creds"
 # -- Overlay HTTP server (embedded in the menu bar app) ------------------------
 OVERLAY_HOST = "127.0.0.1"
 OVERLAY_PORT = int(os.environ.get("TODO_OVERLAY_PORT", "8421"))
+# Private key every API request must carry; generated on first run (overlay/access_key.py).
+OVERLAY_ACCESS_KEY_PATH = STATE_ROOT / "overlay_access_key"
 
 # -- MCP HTTP endpoint (embedded in the menu bar app) --------------------------
 # One shared endpoint for every MCP client, so each client does not spawn its own stdio

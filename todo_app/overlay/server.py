@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from todo_app import settings
 from todo_app.linear import config as linear_config
 from todo_app.linear import runtime as linear_runtime
+from todo_app.overlay.access_key import ACCESS_KEY_HEADER, load_or_create_access_key
 from todo_app.todo_categories import TodoCategoryRegistry
 from todo_app.todo_manager import TodoManager
 from todo_app.reminders.summary import build_reminder_summary
@@ -30,13 +31,13 @@ TODO_CALENDAR_WINDOW_DAYS = 7
 DEFAULT_HOST = settings.OVERLAY_HOST
 DEFAULT_PORT = settings.OVERLAY_PORT
 DEFAULT_URL = f"http://{DEFAULT_HOST}:{DEFAULT_PORT}"
-# The menu bar panel loads from file://, so its requests carry `Origin: null`, which a
-# sandboxed iframe on any website can send too. The menu bar injects this per-process
-# token into the panel; Linear routes require it whenever the Origin isn't the overlay's
-# own loopback origin. See _linear_request_allowed.
-PANEL_TOKEN = secrets.token_urlsafe(24)
-PANEL_TOKEN_HEADER = "X-Todo-Panel-Token"
 LOOPBACK_HOSTNAMES = ("127.0.0.1", "localhost")
+# The menu bar panel loads from file://, so its requests carry this Origin. A sandboxed
+# iframe on any website can send it too, which is why the access key is always required.
+PANEL_ORIGIN = "null"
+ERROR_FOREIGN_REQUEST = "This request did not come from the to-do app."
+ERROR_KEY_REQUIRED = "Access key missing or wrong. Open this page from the menu bar app or with `./todo open`."
+ERROR_NOT_LOOPBACK = "The overlay only listens on this machine (127.0.0.1 or localhost), not on {host}."
 _UNSET = object()
 
 
@@ -46,6 +47,9 @@ class TodoOverlayServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
     def __init__(self, server_address: tuple[str, int], request_handler, linear_service: Any = _UNSET):
+        if server_address[0] not in LOOPBACK_HOSTNAMES:
+            raise ValueError(ERROR_NOT_LOOPBACK.format(host=server_address[0] or "every address"))
+        self.access_key = load_or_create_access_key()
         super().__init__(server_address, request_handler)
         # None when Linear sync is off: no cards, no worker, status says enabled=false.
         self.linear = linear_runtime.get_service() if linear_service is _UNSET else linear_service
@@ -367,6 +371,8 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
+            if self._refuse_unauthorized(parsed.path):
+                return
             if parsed.path == "/api/health":
                 self._send_json(
                     {
@@ -418,6 +424,8 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
+            if self._refuse_unauthorized(parsed.path):
+                return
             if parsed.path == "/api/todos":
                 self._handle_create()
                 return
@@ -453,6 +461,8 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
 
         def do_PATCH(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
+            if self._refuse_unauthorized(parsed.path):
+                return
             if parsed.path.startswith("/api/linear/issues/"):
                 self._handle_linear_issue_update(parsed.path[len("/api/linear/issues/"):])
                 return
@@ -468,6 +478,8 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
 
         def do_DELETE(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
+            if self._refuse_unauthorized(parsed.path):
+                return
             if parsed.path == "/api/todos/categories":
                 self._handle_delete_category(parsed.query)
                 return
@@ -490,7 +502,7 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 normalized = "/index.html"
 
             requested = (STATIC_DIR / normalized.lstrip("/")).resolve()
-            # Generated files (the menu bar's _menubar_index.html holds the panel token).
+            # Generated files (the menu bar's _menubar_index.html holds the access key).
             if requested.name.startswith("_") or (STATIC_DIR not in requested.parents and requested != STATIC_DIR):
                 self._send_json({"success": False, "error": "Forbidden."}, status=HTTPStatus.FORBIDDEN)
                 return
@@ -1047,30 +1059,43 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 return True
             return False
 
-        # -- Linear ---------------------------------------------------------------
-        def _linear_request_allowed(self) -> bool:
-            """Host/Origin guard for Linear routes (DNS rebinding and cross-site requests).
+        # -- Access ---------------------------------------------------------------
+        def _refuse_unauthorized(self, path: str) -> bool:
+            """Gate for every API route. True when the request was answered with a refusal."""
+            # Split like _todo_route does, so "//api/todos/1" can't reach a route unchecked.
+            if [segment for segment in path.split("/") if segment][:1] != ["api"]:
+                return False
+            if not self._is_from_this_app():
+                self._send_json({"success": False, "error": ERROR_FOREIGN_REQUEST}, status=HTTPStatus.FORBIDDEN)
+                return True
+            supplied_key = self.headers.get(ACCESS_KEY_HEADER) or ""
+            if not secrets.compare_digest(supplied_key.encode("utf-8"), self.server.access_key.encode("utf-8")):
+                self._send_json({"success": False, "error": ERROR_KEY_REQUIRED}, status=HTTPStatus.UNAUTHORIZED)
+                return True
+            return False
+
+        def _is_from_this_app(self) -> bool:
+            """Host and Origin check: stops DNS rebinding and requests from other websites.
 
             Host must be loopback (with this server's port when a port is given). Origin,
-            when present, must be this overlay's loopback origin; any other Origin (incl.
-            the file:// panel's "null") must carry the per-process panel token.
+            when present, must be the overlay's own page or the menu bar panel.
             """
-            port = self.server.server_address[1]
             host = (self.headers.get("Host") or "").strip().lower()
             hostname, _, host_port = host.partition(":")
-            if hostname not in LOOPBACK_HOSTNAMES or (host_port and host_port != str(port)):
+            if hostname not in LOOPBACK_HOSTNAMES or (host_port and host_port != str(self.server.server_address[1])):
                 return False
             origin = self.headers.get("Origin")
-            if origin is None:
-                return True
-            if origin.strip().lower() in {f"http://{name}:{port}" for name in LOOPBACK_HOSTNAMES}:
-                return True
-            token = self.headers.get(PANEL_TOKEN_HEADER) or ""
-            return secrets.compare_digest(token, PANEL_TOKEN)
+            return origin is None or self._is_own_origin(origin)
 
+        def _is_own_origin(self, origin: str) -> bool:
+            port = self.server.server_address[1]
+            own_origins = {PANEL_ORIGIN, *(f"http://{name}:{port}" for name in LOOPBACK_HOSTNAMES)}
+            return origin.strip().lower() in own_origins
+
+        # -- Linear ---------------------------------------------------------------
         def _linear_cards(self, mode: str, *, include_backlog: bool) -> List[Dict[str, Any]]:
             linear = self.server.linear
-            if linear is None or not self._linear_request_allowed():
+            if linear is None:
                 return []
             try:
                 return linear.cards(mode, include_backlog=include_backlog)
@@ -1085,9 +1110,6 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                     self._send_json({"success": False, "error": linear_config.ERROR_DISABLED}, status=HTTPStatus.FORBIDDEN)
                 else:
                     self._send_json({"success": True, "enabled": False})
-                return None
-            if not self._linear_request_allowed():
-                self._send_json({"success": False, "error": linear_config.ERROR_GUARD}, status=HTTPStatus.FORBIDDEN)
                 return None
             return linear
 
@@ -1181,9 +1203,15 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
             self.end_headers()
 
         def _cors_headers(self) -> None:
-            self.send_header("Access-Control-Allow-Origin", "*")
+            # Only the overlay's own page and the panel may read answers. Any other site gets
+            # no CORS headers at all.
+            origin = (self.headers.get("Origin") or "").strip().lower()
+            self.send_header("Vary", "Origin")
+            if not self._is_own_origin(origin):
+                return
+            self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", f"Content-Type, {PANEL_TOKEN_HEADER}")
+            self.send_header("Access-Control-Allow-Headers", f"Content-Type, {ACCESS_KEY_HEADER}")
 
         def _send_json(self, payload: Dict[str, Any], *, status: HTTPStatus = HTTPStatus.OK) -> None:
             body = _json_bytes(payload)

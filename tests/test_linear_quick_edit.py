@@ -105,12 +105,12 @@ def test_linear_failure_leaves_mirror_unchanged(tmp_path, source, service):
     assert service.mirror.issue(ISSUE) == before
 
 
-def test_write_needs_host_and_origin_guard(tmp_path, source, service):
+def test_write_needs_own_host_own_origin_and_the_key(tmp_path, source, service):
     with running_overlay(tmp_path, service) as (client, _):
         cross_site, _ = client.request("PATCH", PATH, body={"title": "x"}, headers={"Origin": "https://evil.example"})
         rebound, _ = client.request("PATCH", PATH, body={"title": "x"}, headers={"Host": "attacker.example"})
-        null_origin, _ = client.request("PATCH", PATH, body={"title": "x"}, headers={"Origin": "null"})
-    assert (cross_site, rebound, null_origin) == (403, 403, 403)
+        no_key, _ = client.request("PATCH", PATH, body={"title": "x"}, headers={"Origin": "null"}, key=None)
+    assert (cross_site, rebound, no_key) == (403, 403, 401)
     assert "update_issue" not in source.calls
 
 
