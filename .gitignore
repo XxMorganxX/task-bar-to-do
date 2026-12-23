@@ -20,3 +20,6 @@ __pycache__/
 
 # Packaging
 *.egg-info/
+
+# Private notes, never published
+private/
