@@ -11,11 +11,13 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from fastmcp import Client  # noqa: E402
+from fastmcp.client.transports import StreamableHttpTransport  # noqa: E402
 
 from test_todo_mcp_service import FakeTodoManager  # noqa: E402
-from todo_app.mcp_server import config  # noqa: E402
+from todo_app.mcp_server import config, http_transport  # noqa: E402
 from todo_app.mcp_server.http_transport import McpHttpServer  # noqa: E402
 from todo_app.mcp_server.server import TodoService  # noqa: E402
+from todo_app.overlay.access_key import ACCESS_KEY_HEADER  # noqa: E402
 from todo_app.todo_categories import TodoCategoryRegistry  # noqa: E402
 
 READY_TIMEOUT_SECONDS = 15
@@ -30,7 +32,9 @@ INITIALIZE_REQUEST = {
         "clientInfo": {"name": "test", "version": "0"},
     },
 }
-MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
+ACCESS_KEY = "test-access-key"
+HEADERS_WITHOUT_KEY = {"Accept": "application/json, text/event-stream"}
+MCP_HEADERS = {**HEADERS_WITHOUT_KEY, ACCESS_KEY_HEADER: ACCESS_KEY}
 
 
 def _free_port() -> int:
@@ -40,7 +44,8 @@ def _free_port() -> int:
 
 
 @pytest.fixture
-def endpoint(tmp_path):
+def endpoint(tmp_path, monkeypatch):
+    monkeypatch.setattr(http_transport, "load_or_create_access_key", lambda: ACCESS_KEY)
     manager = FakeTodoManager()
     registry = TodoCategoryRegistry(state_root=tmp_path)
     service = TodoService(todo_manager=manager, category_registry=registry)
@@ -58,19 +63,23 @@ def _valid_todo():
     }
 
 
+def _client(url):
+    return Client(StreamableHttpTransport(url, headers={ACCESS_KEY_HEADER: ACCESS_KEY}))
+
+
 async def _tool_names(url):
-    async with Client(url) as client:
+    async with _client(url) as client:
         return {tool.name for tool in await client.list_tools()}
 
 
 async def _offered_categories(url):
-    async with Client(url) as client:
+    async with _client(url) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
         return tools["create_todo"].inputSchema["properties"]["category"].get("enum", [])
 
 
 async def _call(url, name, arguments=None):
-    async with Client(url) as client:
+    async with _client(url) as client:
         return (await client.call_tool(name, arguments or {})).data
 
 
@@ -164,6 +173,45 @@ def test_accepts_the_same_request_from_a_local_client(endpoint):
     response = httpx.post(server.url, json=INITIALIZE_REQUEST, headers=MCP_HEADERS)
 
     assert response.status_code == 200
+
+
+# --- and only with the access key ------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", [None, "", "wrong"])
+@pytest.mark.parametrize("method", ["GET", "POST", "DELETE"])
+def test_refuses_a_local_client_without_the_right_key(endpoint, method, key):
+    server, _, _ = endpoint
+    headers = HEADERS_WITHOUT_KEY if key is None else {**HEADERS_WITHOUT_KEY, ACCESS_KEY_HEADER: key}
+
+    response = httpx.request(method, server.url, json=INITIALIZE_REQUEST, headers=headers)
+
+    assert response.status_code == 401
+    assert response.text == config.ERROR_HTTP_KEY_REQUIRED
+
+
+def test_a_tool_call_without_the_key_creates_nothing(endpoint):
+    server, manager, _ = endpoint
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "create_todo", "arguments": _valid_todo()}}
+
+    response = httpx.post(server.url, json=call, headers=HEADERS_WITHOUT_KEY)
+
+    assert response.status_code == 401
+    assert manager.created == []
+
+
+def test_an_unusable_key_file_leaves_the_endpoint_off(tmp_path, monkeypatch):
+    def unusable():
+        raise RuntimeError("empty key file")
+
+    monkeypatch.setattr(http_transport, "load_or_create_access_key", unusable)
+    service = TodoService(todo_manager=FakeTodoManager(), category_registry=TodoCategoryRegistry(state_root=tmp_path))
+    server = McpHttpServer(port=_free_port(), service=service)
+
+    server.start()
+
+    assert server.wait_until_ready(timeout=READY_TIMEOUT_SECONDS) is False
+    server.stop()
 
 
 # --- failing to start never takes the host process down --------------------------------

@@ -1,17 +1,21 @@
-"""The private key every overlay API request must carry.
+"""The private key every overlay API and MCP HTTP request must carry.
 
 Generated on first use and kept in a file only this macOS user can read. It is not a
 setting: nobody types it. The menu bar injects it into the panel, `todo open` hands it to
-the browser page, and scripts get the header from `python -m todo_app.overlay.access_key`.
+the browser page, scripts get the header from `python -m todo_app.overlay.access_key`, and
+Claude Code runs the same command with `--json` (its `headersHelper`) when it connects.
 Delete the file and restart the app to replace the key.
 """
 
 from __future__ import annotations
 
+import argparse
+import json
 import os
 import secrets
 import tempfile
 import webbrowser
+from hmac import compare_digest
 from pathlib import Path
 
 from todo_app import settings
@@ -36,6 +40,10 @@ def load_or_create_access_key(path: Path = settings.OVERLAY_ACCESS_KEY_PATH) -> 
     return key
 
 
+def is_access_key(supplied: str, expected: str) -> bool:
+    return compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
+
+
 def write_private_text(path: Path, text: str) -> None:
     """Replace a file with one only this user can read. For files that contain the key."""
     os.replace(_private_draft(path, text), path)
@@ -54,5 +62,13 @@ def _private_draft(path: Path, text: str) -> Path:
     return Path(name)
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Print the request header that carries the access key.")
+    parser.add_argument("--json", action="store_true", help="Print a JSON object, for an MCP client's headersHelper.")
+    args = parser.parse_args()
+    key = load_or_create_access_key()
+    print(json.dumps({ACCESS_KEY_HEADER: key}) if args.json else f"{ACCESS_KEY_HEADER}: {key}")
+
+
 if __name__ == "__main__":
-    print(f"{ACCESS_KEY_HEADER}: {load_or_create_access_key()}")
+    main()

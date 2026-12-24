@@ -1,4 +1,4 @@
-# Require a private key on the overlay API
+# Require a private key on the overlay API and the MCP endpoint
 
 ## Goal
 
@@ -24,11 +24,10 @@ Nothing reaches the overlay's JSON API (port 8421) without the app's private key
 - **The gate splits paths the way the router does.** A prefix check on `/api/` let paths with
   extra slashes through to the to-do routes.
 
-## Out of scope
-
-- The MCP endpoint (port 8422). It is loopback-only and refuses other websites, but has no key.
-  Adding one means re-registering every MCP client with a header.
+- **The MCP endpoint (port 8422) uses the same key**, so there is one key to replace. Claude Code
+  reads it through `headersHelper` when it connects; its config holds no copy.
 
 ## Progress log
 
-- 2026-12-23: Built with tests for every route.
+- 2026-12-23: Built for the overlay API, with tests for every route. The MCP endpoint was left out.
+- 2026-12-24: Extended to the MCP endpoint.

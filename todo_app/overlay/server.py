@@ -6,7 +6,6 @@ import argparse
 import json
 import logging
 import re
-import secrets
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,7 +16,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from todo_app import settings
 from todo_app.linear import config as linear_config
 from todo_app.linear import runtime as linear_runtime
-from todo_app.overlay.access_key import ACCESS_KEY_HEADER, load_or_create_access_key
+from todo_app.overlay.access_key import ACCESS_KEY_HEADER, is_access_key, load_or_create_access_key
 from todo_app.todo_categories import TodoCategoryRegistry
 from todo_app.todo_manager import TodoManager
 from todo_app.reminders.summary import build_reminder_summary
@@ -1068,8 +1067,7 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
             if not self._is_from_this_app():
                 self._send_json({"success": False, "error": ERROR_FOREIGN_REQUEST}, status=HTTPStatus.FORBIDDEN)
                 return True
-            supplied_key = self.headers.get(ACCESS_KEY_HEADER) or ""
-            if not secrets.compare_digest(supplied_key.encode("utf-8"), self.server.access_key.encode("utf-8")):
+            if not is_access_key(self.headers.get(ACCESS_KEY_HEADER) or "", self.server.access_key):
                 self._send_json({"success": False, "error": ERROR_KEY_REQUIRED}, status=HTTPStatus.UNAUTHORIZED)
                 return True
             return False

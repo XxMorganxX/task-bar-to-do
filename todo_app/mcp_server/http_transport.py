@@ -15,40 +15,51 @@ from typing import Optional
 
 from todo_app import settings
 from todo_app.mcp_server import config
+from todo_app.overlay.access_key import ACCESS_KEY_HEADER, is_access_key, load_or_create_access_key
 
 logger = logging.getLogger(__name__)
 
 
-class LoopbackOnly:
-    """ASGI middleware that turns away requests a web page could make.
+class LocalClientsWithKey:
+    """ASGI middleware that admits only local MCP clients that carry the access key.
 
-    The endpoint has no auth. Binding to loopback keeps other machines out, but not the
+    The key keeps out other programs. Requests a web page could make are refused first, key
+    or not. Binding to loopback keeps other machines out, but not the
     user's own browser. A page can reach a loopback port two ways: by pointing its own
     hostname at 127.0.0.1 (DNS rebinding), which still sends that hostname as `Host`, or
     with a cross-site request, which carries the page's `Origin`. MCP clients address the
     server by its loopback name and send no foreign `Origin`.
     """
 
-    def __init__(self, app, *, host: str, port: int):
+    def __init__(self, app, *, host: str, port: int, access_key: str):
         self._app = app
+        self._access_key = access_key
         self._hosts = {f"{name}:{port}" for name in (host, "localhost")}
         self._origins = {f"http://{name}" for name in self._hosts}
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and not self._is_local(scope):
-            await send(
-                {
-                    "type": "http.response.start",
-                    "status": 403,
-                    "headers": [(b"content-type", b"text/plain; charset=utf-8")],
-                }
-            )
-            await send({"type": "http.response.body", "body": config.ERROR_HTTP_NOT_LOCAL.encode()})
-            return
+        if scope["type"] == "http":
+            headers = {name: value.decode("latin-1") for name, value in scope["headers"]}
+            if not self._is_local(headers):
+                await self._refuse(send, 403, config.ERROR_HTTP_NOT_LOCAL)
+                return
+            if not is_access_key(headers.get(ACCESS_KEY_HEADER.lower().encode(), ""), self._access_key):
+                await self._refuse(send, 401, config.ERROR_HTTP_KEY_REQUIRED)
+                return
         await self._app(scope, receive, send)
 
-    def _is_local(self, scope) -> bool:
-        headers = {name: value.decode("latin-1") for name, value in scope["headers"]}
+    @staticmethod
+    async def _refuse(send, status: int, message: str) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": status,
+                "headers": [(b"content-type", b"text/plain; charset=utf-8")],
+            }
+        )
+        await send({"type": "http.response.body", "body": message.encode()})
+
+    def _is_local(self, headers) -> bool:
         origin = headers.get(b"origin")
         addressed_to_us = headers.get(b"host", "").lower() in self._hosts
         return addressed_to_us and (origin is None or origin in self._origins)
@@ -104,7 +115,11 @@ class McpHttpServer:
             # No per-client session lives on the server, so restarting it strands nobody.
             stateless_http=True,
             json_response=True,
-            middleware=[Middleware(LoopbackOnly, host=self.host, port=self.port)],
+            middleware=[
+                Middleware(
+                    LocalClientsWithKey, host=self.host, port=self.port, access_key=load_or_create_access_key()
+                )
+            ],
         )
         self._uvicorn = uvicorn.Server(
             uvicorn.Config(

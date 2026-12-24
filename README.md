@@ -53,13 +53,15 @@ server: `./venv/bin/python -m todo_app.overlay`.
 
 ### Access key
 
-The API on port 8421 listens only on this Mac, refuses requests from other websites, and
-requires a private key on every request. The key is generated on first run and kept in
+The API (port 8421) and the MCP endpoint (port 8422) listen only on this Mac, refuse requests
+from other websites, and require a private key on every request. The key is generated on first run and kept in
 `state/overlay_access_key`, readable only by your macOS user and gitignored.
 
 - The menu bar panel gets the key automatically.
 - In a browser, open the page once with `./todo open` or from the menu bar. That browser then
   remembers the key; the plain address in a new browser shows an "access key" message instead.
+- Claude Code gets it from the `headersHelper` command [below](#claude-code-mcp). For another MCP
+  client, set the `X-Todo-Key` header in its config.
 - Scripts can send the header themselves:
 
   ```bash
@@ -71,10 +73,11 @@ To replace the key, delete the file, run `./todo restart`, then `./todo open`.
 ### Claude Code (MCP)
 
 With the menu bar app running, point Claude Code at the endpoint it serves. Every session
-shares that one process:
+shares that one process. The endpoint needs the same [access key](#access-key) as the API;
+the `headersHelper` command fetches it each time Claude Code connects:
 
 ```bash
-claude mcp add --transport http -s user todos http://127.0.0.1:8422/mcp
+claude mcp add-json -s user todos "{\"type\":\"http\",\"url\":\"http://127.0.0.1:8422/mcp\",\"headersHelper\":\"$PWD/venv/bin/python -m todo_app.overlay.access_key --json\"}"
 ```
 
 Without the menu bar app, use stdio instead. Claude Code then starts a server process of its

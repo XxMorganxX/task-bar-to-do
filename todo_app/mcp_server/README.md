@@ -30,9 +30,9 @@ process, and it lives inside one that is already running.
   it off. To run it without the menu bar app: `python -m todo_app.mcp_server --http`.
 - Is stateless: it keeps no per-client session, so restarting the menu bar app does not
   strand the sessions connected to it.
-- Has no auth, like the overlay API. It binds to loopback, and it refuses any request whose
-  `Host` is not its own loopback address or that carries a foreign `Origin`. That is what
-  stops a web page in your browser from reaching it.
+- Requires the same access key as the overlay API, in the `X-Todo-Key` header. It also binds to
+  loopback and refuses any request whose `Host` is not its own loopback address or that carries
+  a foreign `Origin`, so a web page in your browser cannot reach it.
 - Is best-effort for its host. If the port is taken or the server fails to start, the menu
   bar app logs it and carries on without the endpoint.
 
@@ -95,10 +95,12 @@ Todos are stamped `source_type: "claude_code"` with `source_metadata.created_via
 Registered at user scope, so every Claude Code session on this machine can file todos
 (the server name is up to you; tools appear as `mcp__<name>__create_todo` etc.).
 
-Shared HTTP, with the menu bar app running:
+Shared HTTP, with the menu bar app running (run from the repo root). Claude Code runs the
+`headersHelper` command on each connection to get the access key, so replacing the key needs no
+re-registration:
 
 ```bash
-claude mcp add --transport http -s user todos http://127.0.0.1:8422/mcp
+claude mcp add-json -s user todos "{\"type\":\"http\",\"url\":\"http://127.0.0.1:8422/mcp\",\"headersHelper\":\"$PWD/venv/bin/python -m todo_app.overlay.access_key --json\"}"
 ```
 
 stdio, with no menu bar app needed:

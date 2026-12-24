@@ -133,6 +133,10 @@ ERROR_SUPABASE_UNAVAILABLE = (
 )
 
 ERROR_HTTP_NOT_LOCAL = "This endpoint only serves MCP clients running on this machine."
+ERROR_HTTP_KEY_REQUIRED = (
+    "Access key missing or wrong. Register this server with the headersHelper shown in "
+    "todo_app/mcp_server/README.md."
+)
 
 CLI_DESCRIPTION = "Todo MCP server. Serves over stdio unless --http is given."
 CLI_HTTP_HELP = (
